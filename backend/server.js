@@ -77,6 +77,19 @@ app.use((err, req, res, next) => {
   if (err.code === 'LIMIT_FILE_SIZE') {
     return res.status(400).json({ ok: false, message: 'Uploaded file exceeds the 5 MB limit.' });
   }
+  if (err.name === 'CastError') {
+    return res.status(400).json({ ok: false, message: `Invalid identifier format for ${err.path || 'resource'}.` });
+  }
+  if (err.name === 'ValidationError') {
+    const details = Object.values(err.errors || {}).map((e) => e.message).join(' ');
+    return res.status(400).json({ ok: false, message: details || 'Validation failed.' });
+  }
+  if (err.code === 11000) {
+    return res.status(409).json({ ok: false, message: 'A record with this unique value already exists.' });
+  }
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ ok: false, message: 'Invalid JSON request body.' });
+  }
   const status = err.statusCode || 500;
   return res.status(status).json({
     ok: false,

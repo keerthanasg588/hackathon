@@ -34,6 +34,9 @@ export default function DriverDashboard() {
   });
   const [docType, setDocType] = useState('LICENCE');
   const [docFile, setDocFile] = useState(null);
+  const [vehDocType, setVehDocType] = useState('RC');
+  const [vehDocId, setVehDocId] = useState('');
+  const [vehDocFile, setVehDocFile] = useState(null);
 
   async function loadAll() {
     try {
@@ -87,6 +90,23 @@ export default function DriverDashboard() {
       await loadAll();
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Upload failed.' });
+    }
+  }
+
+  async function uploadVehicleDoc(e) {
+    e.preventDefault();
+    const targetId = vehDocId || vehicles[0]?._id;
+    if (!targetId || !vehDocFile) return;
+    try {
+      const fd = new FormData();
+      fd.append('docType', vehDocType);
+      fd.append('file', vehDocFile);
+      await api.post(`/vehicles/${targetId}/documents`, fd);
+      setNotice({ type: 'ok', text: `Vehicle ${vehDocType} document uploaded.` });
+      setVehDocFile(null);
+      await loadAll();
+    } catch (err) {
+      setNotice({ type: 'error', text: err.response?.data?.message || 'Vehicle document upload failed.' });
     }
   }
 
@@ -371,17 +391,37 @@ export default function DriverDashboard() {
           </form>
 
           {vehicles.length > 0 && (
-            <div className="border-t pt-3 space-y-2">
+            <div className="border-t pt-3 space-y-3">
               <h3 className="text-xs font-bold uppercase text-slate-500">Registered Vehicles</h3>
               {vehicles.map((v) => (
                 <div key={v._id} className="flex items-center justify-between text-xs bg-slate-50 p-2.5 rounded-lg border">
                   <div>
                     <div className="font-mono font-bold">{v.registrationNumber}</div>
-                    <div className="text-slate-500">{v.model} • {v.vehicleCode}</div>
+                    <div className="text-slate-500">
+                      {v.model} • {v.vehicleCode} • Docs: {v.documents?.length || 0}
+                    </div>
                   </div>
                   <StatusBadge status={v.approvalStatus} />
                 </div>
               ))}
+              <form onSubmit={uploadVehicleDoc} className="space-y-2 border-t pt-3">
+                <h4 className="text-xs font-bold flex items-center gap-1"><Upload className="w-3.5 h-3.5" /> Upload Vehicle Document</h4>
+                <div className="grid grid-cols-2 gap-2">
+                  <select value={vehDocId || vehicles[0]._id} onChange={(e) => setVehDocId(e.target.value)} className="rounded-lg border px-2 py-1.5 text-xs">
+                    {vehicles.map((v) => <option key={v._id} value={v._id}>{v.registrationNumber}</option>)}
+                  </select>
+                  <select value={vehDocType} onChange={(e) => setVehDocType(e.target.value)} className="rounded-lg border px-2 py-1.5 text-xs">
+                    <option value="RC">RC Book</option>
+                    <option value="PERMIT">RTO Permit</option>
+                    <option value="INSURANCE">Insurance</option>
+                    <option value="FITNESS">Fitness Cert</option>
+                  </select>
+                </div>
+                <input type="file" accept="image/*,.pdf" required onChange={(e) => setVehDocFile(e.target.files?.[0] || null)} className="text-xs" />
+                <button type="submit" className="bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-lg text-xs">
+                  Upload Vehicle Doc
+                </button>
+              </form>
             </div>
           )}
         </div>

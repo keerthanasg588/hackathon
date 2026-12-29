@@ -26,6 +26,8 @@ const DEMO_PAIR_DISTANCES = {
   'gopi circle|durgigudi': { distanceKm: 1.5, etaMinutes: 6 },
 };
 
+const STOP_WORDS = new Set(['shivamogga', 'city', 'road', 'stand', 'circle', 'main', 'the', 'to', 'from']);
+
 function haversineKm(lat1, lng1, lat2, lng2) {
   const R = 6371;
   const toRad = (deg) => (deg * Math.PI) / 180;
@@ -39,12 +41,34 @@ function haversineKm(lat1, lng1, lat2, lng2) {
 
 function findKnownPlace(label) {
   if (!label) return null;
-  const clean = label.trim().toLowerCase();
-  return (
-    SHIVAMOGGA_PLACES.find((p) => p.label.toLowerCase() === clean) ||
-    SHIVAMOGGA_PLACES.find((p) => p.label.toLowerCase().includes(clean) || clean.includes(p.label.toLowerCase().split(' ')[0])) ||
-    null
-  );
+  const clean = String(label).trim().toLowerCase();
+  if (!clean) return null;
+
+  // 1. Exact match
+  const exact = SHIVAMOGGA_PLACES.find((p) => p.label.toLowerCase() === clean);
+  if (exact) return exact;
+
+  // 2. Full substring match (either direction)
+  const sub = SHIVAMOGGA_PLACES.find((p) => p.label.toLowerCase().includes(clean) || clean.includes(p.label.toLowerCase()));
+  if (sub) return sub;
+
+  // 3. Distinctive keyword match (ignores generic words like "shivamogga")
+  const words = clean.split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+  if (words.length > 0) {
+    let best = null;
+    let bestScore = 0;
+    for (const p of SHIVAMOGGA_PLACES) {
+      const pLower = p.label.toLowerCase();
+      const score = words.reduce((acc, w) => acc + (pLower.includes(w) ? 1 : 0), 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = p;
+      }
+    }
+    if (best) return best;
+  }
+
+  return null;
 }
 
 function resolvePlace(input) {
@@ -63,6 +87,20 @@ function resolvePlace(input) {
 async function estimateRoute(pickupInput, destinationInput) {
   const pickup = resolvePlace(pickupInput);
   const destination = resolvePlace(destinationInput);
+
+  if (!pickup.label || !destination.label) {
+    const err = new Error('Pickup and destination are required.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const sameLabel = pickup.label.toLowerCase() === destination.label.toLowerCase();
+  const straightKm = haversineKm(pickup.lat, pickup.lng, destination.lat, destination.lng);
+  if (sameLabel || straightKm < 0.15) {
+    const err = new Error('Pickup and destination must be different locations.');
+    err.statusCode = 400;
+    throw err;
+  }
 
   const apiKey = process.env.GOOGLE_MAPS_API_KEY;
   const hasKey = Boolean(apiKey && apiKey.trim() !== '' && apiKey !== 'your_google_maps_api_key');
@@ -108,9 +146,8 @@ async function estimateRoute(pickupInput, destinationInput) {
     };
   }
 
-  const straightKm = haversineKm(pickup.lat, pickup.lng, destination.lat, destination.lng);
   const roadFactor = 1.28;
-  const distanceKm = straightKm < 0.2 ? 6.4 : Number((straightKm * roadFactor).toFixed(1));
+  const distanceKm = Math.max(0.5, Number((straightKm * roadFactor).toFixed(1)));
   const etaMinutes = Math.max(5, Math.round(distanceKm * 2.2));
 
   return {

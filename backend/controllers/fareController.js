@@ -39,6 +39,11 @@ async function updateActiveFare(req, res, next) {
 
     const rate = Number(ratePerKm);
     const comm = Number(commissionPerKm);
+    const base = Number(baseFare);
+    const startH = Number(nightDutyStartHour);
+    const endH = Number(nightDutyEndHour);
+    const limitH = Number(nightDutyLimitHours);
+
     if (!Number.isFinite(rate) || rate < 1) {
       return res.status(400).json({ ok: false, message: 'ratePerKm must be a positive number.' });
     }
@@ -48,15 +53,24 @@ async function updateActiveFare(req, res, next) {
         message: 'commissionPerKm must be >= 0 and less than ratePerKm.',
       });
     }
+    if (!Number.isFinite(base) || base < 0) {
+      return res.status(400).json({ ok: false, message: 'baseFare must be 0 or greater.' });
+    }
+    if (!Number.isInteger(startH) || startH < 0 || startH > 23 || !Number.isInteger(endH) || endH < 0 || endH > 23) {
+      return res.status(400).json({ ok: false, message: 'Night-duty start and end hours must be integers between 0 and 23.' });
+    }
+    if (!Number.isFinite(limitH) || limitH < 1 || limitH > 12) {
+      return res.status(400).json({ ok: false, message: 'nightDutyLimitHours must be between 1 and 12 hours.' });
+    }
 
     await FareConfiguration.updateMany({ isActive: true }, { isActive: false });
     const fareConfig = await FareConfiguration.create({
       ratePerKm: rate,
       commissionPerKm: comm,
-      baseFare: Math.max(0, Number(baseFare) || 0),
-      nightDutyStartHour: Number(nightDutyStartHour),
-      nightDutyEndHour: Number(nightDutyEndHour),
-      nightDutyLimitHours: Math.max(1, Number(nightDutyLimitHours) || 6),
+      baseFare: base,
+      nightDutyStartHour: startH,
+      nightDutyEndHour: endH,
+      nightDutyLimitHours: limitH,
       isActive: true,
       effectiveFrom: new Date(),
       notes: String(notes).trim(),

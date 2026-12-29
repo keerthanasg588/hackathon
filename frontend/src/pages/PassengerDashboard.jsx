@@ -171,6 +171,16 @@ export default function PassengerDashboard() {
     }
   }
 
+  async function cancelTrip(tripId) {
+    try {
+      await api.patch(`/trips/${tripId}/cancel`, { reason: 'Cancelled by passenger' });
+      setNotice({ type: 'ok', text: 'Trip cancelled successfully.' });
+      await loadBase();
+    } catch (err) {
+      setNotice({ type: 'error', text: err.response?.data?.message || 'Could not cancel trip.' });
+    }
+  }
+
   async function submitRating(e) {
     e.preventDefault();
     try {
@@ -277,6 +287,7 @@ export default function PassengerDashboard() {
                   onChange={(e) => {
                     setPickup(e.target.value);
                     setPickupCoords(null);
+                    setEstimate(null);
                   }}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                 >
@@ -290,7 +301,10 @@ export default function PassengerDashboard() {
                 <label className="block text-sm font-medium text-slate-700 mb-1">Destination</label>
                 <select
                   value={destination}
-                  onChange={(e) => setDestination(e.target.value)}
+                  onChange={(e) => {
+                    setDestination(e.target.value);
+                    setEstimate(null);
+                  }}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                 >
                   {places.map((p) => (
@@ -299,11 +313,17 @@ export default function PassengerDashboard() {
                 </select>
               </div>
 
+              {pickup === destination && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2">
+                  Pickup and destination must be different locations.
+                </p>
+              )}
+
               <button
                 type="button"
-                disabled={loading}
+                disabled={loading || pickup === destination}
                 onClick={() => handleEstimate()}
-                className="w-full bg-slate-950 hover:bg-slate-800 text-white font-semibold py-2.5 rounded-xl flex items-center justify-center gap-2"
+                className="w-full bg-slate-950 hover:bg-slate-800 text-white font-semibold py-2.5 rounded-xl flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {loading && <Loader2 className="w-4 h-4 animate-spin" />}
                 Calculate Route & Transparent Fare
@@ -506,6 +526,15 @@ export default function PassengerDashboard() {
                     <span className="text-xs bg-amber-50 border border-amber-200 text-amber-800 px-3 py-1.5 rounded-lg font-medium">
                       Rated {t.rating.score}/5 ★
                     </span>
+                  )}
+                  {['REQUESTED', 'ACCEPTED'].includes(t.status) && (
+                    <button
+                      type="button"
+                      onClick={() => cancelTrip(t._id)}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800 px-3 py-1.5 rounded-lg"
+                    >
+                      Cancel Trip
+                    </button>
                   )}
                   {['REQUESTED', 'ACCEPTED', 'STARTED'].includes(t.status) && (
                     <>

@@ -400,8 +400,23 @@ async function getReceipt(req, res, next) {
 
 async function triggerGpsAlert(req, res, next) {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ ok: false, message: 'Invalid trip ID.' });
+    }
     const trip = await Trip.findById(req.params.id);
     if (!trip) return res.status(404).json({ ok: false, message: 'Trip not found.' });
+
+    const driver = await Driver.findById(trip.driver);
+    const isPassengerOwner = String(trip.passenger) === String(req.user._id);
+    const isDriverOwner = driver && String(driver.user) === String(req.user._id);
+    const isPrivileged = ['POLICE', 'ADMIN'].includes(req.user.role);
+    if (!isPassengerOwner && !isDriverOwner && !isPrivileged) {
+      return res.status(403).json({ ok: false, message: 'Not authorized to trigger an alert for this trip.' });
+    }
+
+    if (trip.status === 'CANCELLED') {
+      return res.status(400).json({ ok: false, message: 'Cannot trigger a GPS alert on a cancelled trip.' });
+    }
 
     const alertType = req.body.type === 'GPS_ROUTE_DEVIATION' ? 'GPS_ROUTE_DEVIATION' : 'SOS_ALERT';
     const notes =

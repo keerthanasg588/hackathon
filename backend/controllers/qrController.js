@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const QRCode = require('qrcode');
 const QRVerification = require('../models/QRVerification');
 const Trip = require('../models/Trip');
@@ -9,6 +10,9 @@ const { logAudit } = require('../utils/audit');
 
 async function generateTripQR(req, res, next) {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.tripId)) {
+      return res.status(400).json({ ok: false, message: 'Invalid trip ID.' });
+    }
     const trip = await Trip.findById(req.params.tripId);
     if (!trip) return res.status(404).json({ ok: false, message: 'Trip not found.' });
 
@@ -91,7 +95,8 @@ async function verifyQRToken(req, res, next) {
       ['ACTIVE', 'EXPIRING_SOON'].includes(qr.permit.status) &&
       !isDocumentExpired(qr.permit.validUntil);
 
-    const isFullyVerified = Boolean(driverApproved && vehicleApproved && permitValid);
+    const tripCancelled = qr.trip?.status === 'CANCELLED';
+    const isFullyVerified = Boolean(driverApproved && vehicleApproved && permitValid && !tripCancelled);
 
     await logAudit({
       actor: req.user?._id || null,
@@ -99,7 +104,7 @@ async function verifyQRToken(req, res, next) {
       action: isFullyVerified ? 'QR_VERIFIED' : 'QR_VERIFICATION_FAILED',
       entityType: 'QR_VERIFICATION',
       entityId: qr._id,
-      details: { tripCode: qr.trip?.tripCode, driverCode: qr.driver?.driverCode, scanCount: qr.scanCount },
+      details: { tripCode: qr.trip?.tripCode, driverCode: qr.driver?.driverCode, scanCount: qr.scanCount, tripCancelled },
     });
 
     // Strictly sanitized public/authorized verification payload (NO phone, email, password, or licence doc).
@@ -107,6 +112,11 @@ async function verifyQRToken(req, res, next) {
       ok: true,
       verificationStatus: isFullyVerified ? 'VERIFIED TRIP' : 'VERIFICATION FAILED',
       isVerified: isFullyVerified,
+      message: tripCancelled
+        ? 'This trip has been CANCELLED. Do NOT board this auto using this QR.'
+        : !isFullyVerified
+        ? 'Driver approval, vehicle approval, or RTO permit check failed.'
+        : undefined,
       token: qr.token,
       scanCount: qr.scanCount,
       lastScannedAt: qr.lastScannedAt,

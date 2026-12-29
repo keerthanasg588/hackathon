@@ -21,11 +21,16 @@ async function upsertDriverProfile(req, res, next) {
       return res.status(400).json({ ok: false, message: 'Invalid licence expiry date.' });
     }
 
+    const safePhotoUrl =
+      photoUrl && /^(\/uploads\/|https?:\/\/)/i.test(String(photoUrl).trim())
+        ? String(photoUrl).trim()
+        : '';
+
     let driver = await Driver.findOne({ user: req.user._id });
     if (driver) {
       driver.licenceNumber = String(licenceNumber).toUpperCase().trim();
       driver.licenceExpiry = expiryDate;
-      if (photoUrl) driver.photoUrl = photoUrl;
+      if (safePhotoUrl) driver.photoUrl = safePhotoUrl;
       if (isDocumentExpired(expiryDate)) {
         driver.approvalStatus = 'EXPIRED';
         driver.isAvailable = false;
@@ -39,7 +44,7 @@ async function upsertDriverProfile(req, res, next) {
         driverCode: generateCode('DRV-SHV'),
         licenceNumber: String(licenceNumber).toUpperCase().trim(),
         licenceExpiry: expiryDate,
-        photoUrl: photoUrl || '',
+        photoUrl: safePhotoUrl,
         approvalStatus: isDocumentExpired(expiryDate) ? 'EXPIRED' : 'PENDING',
         govtVerificationStatus: 'PENDING',
       });
@@ -435,7 +440,17 @@ async function updatePermit(req, res, next) {
     const permit = await Permit.findById(req.params.id);
     if (!permit) return res.status(404).json({ ok: false, message: 'Permit not found.' });
 
-    if (req.body.validUntil) permit.validUntil = new Date(req.body.validUntil);
+    if (req.body.validUntil) {
+      const d = new Date(req.body.validUntil);
+      if (Number.isNaN(d.getTime())) {
+        return res.status(400).json({ ok: false, message: 'Invalid permit validity date.' });
+      }
+      permit.validUntil = d;
+    }
+    const allowedPermitStatuses = ['ACTIVE', 'EXPIRING_SOON', 'EXPIRED', 'SUSPENDED'];
+    if (req.body.status && !allowedPermitStatuses.includes(String(req.body.status).toUpperCase())) {
+      return res.status(400).json({ ok: false, message: 'Invalid permit status.' });
+    }
     const nextStatus = req.body.status
       ? String(req.body.status).toUpperCase()
       : computePermitStatus(permit.validUntil);

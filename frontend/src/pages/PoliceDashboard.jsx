@@ -34,8 +34,11 @@ export default function PoliceDashboard() {
   });
   const [inspForm, setInspForm] = useState({ vehicleId: '', driverId: '', result: 'PASSED', notes: '' });
   const [vioForm, setVioForm] = useState({ driverId: '', vehicleId: '', type: 'OVERCHARGING', fineAmount: 500, notes: '' });
+  const [cmpRemarks, setCmpRemarks] = useState({});
+  const [refreshing, setRefreshing] = useState(false);
 
   async function loadAll() {
+    setRefreshing(true);
     try {
       const [mRes, aRes, dRes, vRes, pRes, cRes, vioRes, iRes, lRes, uRes] = await Promise.all([
         api.get('/police/dashboard'),
@@ -70,6 +73,8 @@ export default function PoliceDashboard() {
       setUsers(uRes.data.users || []);
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Failed to load Police dashboard.' });
+    } finally {
+      setRefreshing(false);
     }
   }
 
@@ -110,8 +115,10 @@ export default function PoliceDashboard() {
 
   async function updateComplaintStatus(id, status) {
     try {
-      const resolution = status === 'RESOLVED' ? 'Reviewed and resolved by Traffic Police.' : undefined;
-      await api.patch(`/complaints/${id}`, { status, resolution, remark: `Status set to ${status}` });
+      const customNote = (cmpRemarks[id] || '').trim();
+      const resolution = status === 'RESOLVED' ? (customNote || 'Reviewed and resolved by Traffic Police.') : undefined;
+      await api.patch(`/complaints/${id}`, { status, resolution, remark: customNote || `Status set to ${status}` });
+      setCmpRemarks((prev) => ({ ...prev, [id]: '' }));
       setNotice({ type: 'ok', text: `Complaint moved to ${status}.` });
       await loadAll();
     } catch (err) {
@@ -119,14 +126,27 @@ export default function PoliceDashboard() {
     }
   }
 
-  async function renewPermit(id) {
-    const nextYear = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+  async function updatePermitStatus(id, status) {
     try {
-      await api.patch(`/permits/${id}`, { status: 'ACTIVE', validUntil: nextYear });
-      setNotice({ type: 'ok', text: 'Permit renewed for 1 year.' });
+      const payload =
+        status === 'ACTIVE'
+          ? { status: 'ACTIVE', validUntil: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString() }
+          : { status };
+      await api.patch(`/permits/${id}`, payload);
+      setNotice({ type: 'ok', text: status === 'ACTIVE' ? 'Permit renewed for 1 year.' : `Permit set to ${status}.` });
       await loadAll();
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Permit update failed.' });
+    }
+  }
+
+  async function updateViolationStatus(id, status) {
+    try {
+      await api.patch(`/violations/${id}`, { status });
+      setNotice({ type: 'ok', text: `Violation marked ${status}.` });
+      await loadAll();
+    } catch (err) {
+      setNotice({ type: 'error', text: err.response?.data?.message || 'Violation update failed.' });
     }
   }
 
@@ -203,8 +223,8 @@ export default function PoliceDashboard() {
           </h1>
           <p className="text-sm text-slate-600">Approvals, RTO permits, standardized fares, complaints, GPS/SOS alerts & audit trail.</p>
         </div>
-        <button onClick={loadAll} className="inline-flex items-center gap-1.5 text-xs font-semibold bg-slate-900 text-white px-4 py-2 rounded-xl">
-          <RefreshCw className="w-3.5 h-3.5" /> Refresh Data
+        <button onClick={loadAll} disabled={refreshing} className="inline-flex items-center gap-1.5 text-xs font-semibold bg-slate-900 text-white px-4 py-2 rounded-xl disabled:opacity-60">
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} /> {refreshing ? 'Refreshing...' : 'Refresh Data'}
         </button>
       </div>
 
@@ -335,8 +355,11 @@ export default function PoliceDashboard() {
               </div>
               <div className="flex items-center gap-2">
                 <StatusBadge status={p.status} />
-                <button onClick={() => renewPermit(p._id)} className="text-xs bg-blue-700 text-white px-3 py-1.5 rounded-lg font-semibold">
+                <button onClick={() => updatePermitStatus(p._id, 'ACTIVE')} className="text-xs bg-blue-700 text-white px-3 py-1.5 rounded-lg font-semibold">
                   Renew +1 Year
+                </button>
+                <button onClick={() => updatePermitStatus(p._id, 'SUSPENDED')} className="text-xs bg-red-700 text-white px-3 py-1.5 rounded-lg font-semibold">
+                  Suspend
                 </button>
               </div>
             </div>
@@ -386,6 +409,13 @@ export default function PoliceDashboard() {
                 <StatusBadge status={c.status} />
               </div>
               <p className="text-slate-700">{c.description}</p>
+              <input
+                type="text"
+                value={cmpRemarks[c._id] || ''}
+                onChange={(e) => setCmpRemarks((prev) => ({ ...prev, [c._id]: e.target.value }))}
+                placeholder="Officer remark / resolution note (optional)"
+                className="w-full rounded-lg border px-3 py-1.5 text-xs"
+              />
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => updateComplaintStatus(c._id, 'IN_REVIEW')} className="text-xs bg-blue-600 text-white px-3 py-1.5 rounded-lg">In Review</button>
                 <button onClick={() => updateComplaintStatus(c._id, 'RESOLVED')} className="text-xs bg-emerald-700 text-white px-3 py-1.5 rounded-lg">Resolve</button>
@@ -442,7 +472,19 @@ export default function PoliceDashboard() {
                   <div className="font-bold">{v.type.replaceAll('_', ' ')} <span className="text-xs font-normal text-slate-500">({v.source})</span></div>
                   <div className="text-xs text-slate-700">{v.notes} • Fine: ₹{v.fineAmount}</div>
                 </div>
-                <StatusBadge status={v.status} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={v.status} />
+                  {v.status !== 'PAID' && (
+                    <button onClick={() => updateViolationStatus(v._id, 'PAID')} className="text-xs bg-emerald-700 text-white px-2.5 py-1 rounded-lg">
+                      Mark Paid
+                    </button>
+                  )}
+                  {v.status !== 'DISMISSED' && (
+                    <button onClick={() => updateViolationStatus(v._id, 'DISMISSED')} className="text-xs bg-slate-200 text-slate-800 px-2.5 py-1 rounded-lg">
+                      Dismiss
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -493,12 +535,16 @@ export default function PoliceDashboard() {
               <div>
                 <strong>{u.name}</strong> <span className="text-xs text-slate-500">({u.email} • {u.role})</span>
               </div>
-              <button
-                onClick={() => toggleUser(u)}
-                className={`text-xs font-semibold px-3 py-1 rounded-lg ${u.isActive ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'}`}
-              >
-                {u.isActive ? 'Deactivate' : 'Activate'}
-              </button>
+              {u._id === user?.id ? (
+                <span className="text-xs text-slate-400 font-semibold">Current Admin</span>
+              ) : (
+                <button
+                  onClick={() => toggleUser(u)}
+                  className={`text-xs font-semibold px-3 py-1 rounded-lg ${u.isActive ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'}`}
+                >
+                  {u.isActive ? 'Deactivate' : 'Activate'}
+                </button>
+              )}
             </div>
           ))}
         </div>

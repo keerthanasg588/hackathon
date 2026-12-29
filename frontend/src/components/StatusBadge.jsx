@@ -31,7 +31,18 @@ const STYLE_MAP = {
 
 export default function StatusBadge({ status }) {
   const key = String(status || 'UNKNOWN').toUpperCase();
-  const classes = STYLE_MAP[key] || 'bg-slate-100 text-slate-700 border-slate-200';
+  let classes = STYLE_MAP[key];
+  if (!classes) {
+    if (key.includes('APPROVED') || key.includes('VERIFIED') || key.includes('ACTIVE')) {
+      classes = 'bg-emerald-100 text-emerald-800 border-emerald-200';
+    } else if (key.includes('EXPIRED') || key.includes('INVALID') || key.includes('FAIL') || key.includes('SUSPEND') || key.includes('REJECT')) {
+      classes = 'bg-red-100 text-red-800 border-red-200';
+    } else if (key.includes('PENDING') || key.includes('EXPIRING') || key.includes('WARN')) {
+      classes = 'bg-amber-100 text-amber-800 border-amber-200';
+    } else {
+      classes = 'bg-slate-100 text-slate-700 border-slate-200';
+    }
+  }
   return (
     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${classes}`}>
       {key.replaceAll('_', ' ')}

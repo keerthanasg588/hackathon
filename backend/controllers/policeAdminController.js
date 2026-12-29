@@ -139,11 +139,15 @@ async function createInspection(req, res, next) {
     if (!vehicleId || !driverId || !result) {
       return res.status(400).json({ ok: false, message: 'vehicleId, driverId, and result are required.' });
     }
+    const cleanResult = String(result).toUpperCase();
+    if (!['PASSED', 'WARNING', 'FAILED'].includes(cleanResult)) {
+      return res.status(400).json({ ok: false, message: 'Inspection result must be PASSED, WARNING, or FAILED.' });
+    }
     const inspection = await Inspection.create({
       vehicle: vehicleId,
       driver: driverId,
       officer: req.user._id,
-      result: String(result).toUpperCase(),
+      result: cleanResult,
       checklist: checklist || 'Fare meter, QR sticker, permit, lights, brakes',
       notes: String(notes).trim(),
     });
@@ -181,12 +185,26 @@ async function createViolation(req, res, next) {
     if (!driverId || !type) {
       return res.status(400).json({ ok: false, message: 'driverId and violation type are required.' });
     }
+    const cleanType = String(type).toUpperCase();
+    const allowedTypes = [
+      'OVERCHARGING',
+      'EXPIRED_PERMIT',
+      'EXPIRED_LICENCE',
+      'GPS_ROUTE_DEVIATION',
+      'SOS_ALERT',
+      'NIGHT_DUTY_EXCEEDED',
+      'NO_QR',
+      'OTHER',
+    ];
+    if (!allowedTypes.includes(cleanType)) {
+      return res.status(400).json({ ok: false, message: 'Invalid violation type.' });
+    }
     const violation = await Violation.create({
       driver: driverId,
       vehicle: vehicleId || undefined,
       trip: tripId || undefined,
       officer: req.user._id,
-      type: String(type).toUpperCase(),
+      type: cleanType,
       source: 'POLICE',
       fineAmount: Math.max(0, Number(fineAmount) || 0),
       status: 'OPEN',
@@ -210,9 +228,23 @@ async function updateViolation(req, res, next) {
   try {
     const violation = await Violation.findById(req.params.id);
     if (!violation) return res.status(404).json({ ok: false, message: 'Violation not found.' });
-    if (req.body.status) violation.status = String(req.body.status).toUpperCase();
+    if (req.body.status) {
+      const nextStatus = String(req.body.status).toUpperCase();
+      if (!['OPEN', 'UNDER_REVIEW', 'PAID', 'DISMISSED'].includes(nextStatus)) {
+        return res.status(400).json({ ok: false, message: 'Invalid violation status.' });
+      }
+      violation.status = nextStatus;
+    }
     if (typeof req.body.notes === 'string') violation.notes = req.body.notes.trim();
     await violation.save();
+    await logAudit({
+      actor: req.user._id,
+      actorRole: req.user.role,
+      action: 'VIOLATION_UPDATED',
+      entityType: 'VIOLATION',
+      entityId: violation._id,
+      details: { status: violation.status },
+    });
     return res.json({ ok: true, violation });
   } catch (error) {
     return next(error);
@@ -232,6 +264,9 @@ async function updateUserStatus(req, res, next) {
   try {
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ ok: false, message: 'User not found.' });
+    if (String(user._id) === String(req.user._id) && req.body.isActive === false) {
+      return res.status(400).json({ ok: false, message: 'You cannot deactivate your own Admin account.' });
+    }
     if (typeof req.body.isActive === 'boolean') user.isActive = req.body.isActive;
     await user.save();
     await logAudit({
