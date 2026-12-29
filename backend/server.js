@@ -1,0 +1,97 @@
+require('dotenv').config();
+
+const express = require('express');
+const cors = require('cors');
+const morgan = require('morgan');
+const path = require('path');
+const { connectDB, getDBStatus } = require('./config/db');
+const authRoutes = require('./routes/authRoutes');
+const apiRoutes = require('./routes/apiRoutes');
+
+const app = express();
+
+// CORS configuration
+const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
+  .split(',')
+  .map((o) => o.trim());
+
+app.use(
+  cors({
+    origin: function (origin, callback) {
+      if (!origin || allowedOrigins.includes(origin) || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
+        return callback(null, true);
+      }
+      return callback(new Error('Origin not allowed by CORS policy'));
+    },
+    credentials: true,
+  })
+);
+
+app.use(express.json({ limit: '5mb' }));
+app.use(express.urlencoded({ extended: true }));
+app.use(morgan('dev'));
+
+// Static serving for uploaded documents/photos/evidence
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// Health check endpoint
+app.get('/api/health', (req, res) => {
+  const mapsConfigured = Boolean(
+    process.env.GOOGLE_MAPS_API_KEY &&
+      process.env.GOOGLE_MAPS_API_KEY.trim() !== '' &&
+      process.env.GOOGLE_MAPS_API_KEY !== 'your_google_maps_api_key'
+  );
+
+  res.status(200).json({
+    ok: true,
+    service: 'Shivamogga Smart Auto-Rickshaw API',
+    database: getDBStatus(),
+    mapMode: mapsConfigured ? 'GOOGLE_MAPS' : 'DEMO_MAP_MODE',
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Mount REST routes
+app.use('/api/auth', authRoutes);
+app.use('/api', apiRoutes);
+
+// Root route
+app.get('/', (req, res) => {
+  res.json({
+    message: 'Shivamogga Smart Auto-Rickshaw REST API is running.',
+    health: '/api/health',
+  });
+});
+
+// 404 handler
+app.use((req, res) => {
+  res.status(404).json({
+    ok: false,
+    message: `Route not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
+// Centralized error handler
+app.use((err, req, res, next) => {
+  console.error('[API Error]', err.message);
+  if (err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(400).json({ ok: false, message: 'Uploaded file exceeds the 5 MB limit.' });
+  }
+  const status = err.statusCode || 500;
+  return res.status(status).json({
+    ok: false,
+    message: err.message || 'Internal server error',
+  });
+});
+
+const PORT = Number(process.env.PORT) || 5000;
+
+async function startServer() {
+  await connectDB();
+  app.listen(PORT, () => {
+    console.log(`[API] Server listening on http://localhost:${PORT}`);
+    console.log(`[API] Health check: http://localhost:${PORT}/api/health`);
+  });
+}
+
+startServer();
