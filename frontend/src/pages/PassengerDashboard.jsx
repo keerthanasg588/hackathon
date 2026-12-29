@@ -20,11 +20,15 @@ import api from '../services/api.js';
 import StatusBadge from '../components/StatusBadge.jsx';
 
 export default function PassengerDashboard() {
-  const [tab, setTab] = useState('book'); // book | whatsapp | trips | complaints
+  const [tab, setTab] = useState('book'); // book | calculator | whatsapp | trips | complaints
   const [places, setPlaces] = useState([]);
   const [fareConfig, setFareConfig] = useState(null);
   const [pickup, setPickup] = useState('Shivamogga City Bus Stand');
   const [destination, setDestination] = useState('Kuvempu University');
+  const [waitingMinutes, setWaitingMinutes] = useState(0);
+  const [calcDistance, setCalcDistance] = useState(10);
+  const [calcWaiting, setCalcWaiting] = useState(0);
+  const [calcResult, setCalcResult] = useState(null);
   const [pickupCoords, setPickupCoords] = useState(null);
   const [estimate, setEstimate] = useState(null);
   const [waMessage, setWaMessage] = useState('Book Shivamogga City Bus Stand to Kuvempu University');
@@ -98,10 +102,28 @@ export default function PassengerDashboard() {
       const { data } = await api.post('/bookings/estimate', {
         pickup: pPayload,
         destination: customDest || destination,
+        waitingMinutes: Number(waitingMinutes || 0),
       });
       setEstimate(data.estimate);
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Failed to estimate fare.' });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function runFareCalculator(e) {
+    e.preventDefault();
+    setLoading(true);
+    setNotice({ type: '', text: '' });
+    try {
+      const { data } = await api.post('/fares/calculate', {
+        distanceKm: Number(calcDistance),
+        waitingMinutes: Number(calcWaiting || 0),
+      });
+      setCalcResult(data);
+    } catch (err) {
+      setNotice({ type: 'error', text: err.response?.data?.message || 'Fare calculation failed.' });
     } finally {
       setLoading(false);
     }
@@ -118,6 +140,7 @@ export default function PassengerDashboard() {
       const { data } = await api.post('/bookings', {
         pickup: pPayload,
         destination: customDest || destination,
+        waitingMinutes: Number(waitingMinutes || 0),
         channel,
       });
       setNotice({
@@ -234,12 +257,13 @@ export default function PassengerDashboard() {
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Passenger Dashboard</h1>
           <p className="text-sm text-slate-600">
-            Active approved fare: <strong>₹{fareConfig?.ratePerKm ?? 40}/km</strong> (₹
-            {fareConfig?.commissionPerKm ?? 3}/km commission) • <strong>DEMO MAP MODE</strong>
+            Active tariff: <strong>Base ₹{Number(fareConfig?.baseFare ?? 0).toFixed(2)} + ₹{Number(fareConfig?.ratePerKm ?? 40).toFixed(2)}/km</strong>{' '}
+            • <strong>{fareConfig?.commissionPercent ?? 3}% Govt Commission</strong> • <strong>DEMO MAP MODE</strong>
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {tabBtn('book', 'Book Ride')}
+          {tabBtn('calculator', 'Fare Calculator')}
           {tabBtn('whatsapp', 'WhatsApp Demo Bot')}
           {tabBtn('trips', `My Trips (${trips.length})`)}
           {tabBtn('complaints', `Complaints (${complaints.length})`)}
@@ -313,6 +337,23 @@ export default function PassengerDashboard() {
                 </select>
               </div>
 
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Waiting Time (minutes, ₹{Number(fareConfig?.waitingRatePerMin ?? 0).toFixed(2)}/min)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={180}
+                  value={waitingMinutes}
+                  onChange={(e) => {
+                    setWaitingMinutes(e.target.value);
+                    setEstimate(null);
+                  }}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                />
+              </div>
+
               {pickup === destination && (
                 <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2">
                   Pickup and destination must be different locations.
@@ -364,21 +405,38 @@ export default function PassengerDashboard() {
                 </div>
 
                 <dl className="space-y-2 text-sm border-t border-slate-100 pt-3">
-                  <div className="flex justify-between">
-                    <dt className="text-slate-600">Approved Fare Rate</dt>
-                    <dd className="font-semibold">₹{estimate.ratePerKm}/km</dd>
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs font-mono text-slate-700 space-y-1">
+                    <div className="font-sans font-bold text-slate-900">How this fare is calculated (ESTIMATED):</div>
+                    <div>{estimate.formula}</div>
+                    <div>Govt Commission ({estimate.commissionPercent ?? 3}%): {estimate.commissionFormula}</div>
                   </div>
                   <div className="flex justify-between">
-                    <dt className="text-slate-600">Platform / Govt Commission</dt>
-                    <dd className="font-medium">₹{estimate.commissionPerKm}/km (₹{estimate.estimatedCommission})</dd>
+                    <dt className="text-slate-600">Base Fare (Approved)</dt>
+                    <dd className="font-semibold">₹{Number(estimate.baseFare || 0).toFixed(2)}</dd>
                   </div>
                   <div className="flex justify-between">
-                    <dt className="text-slate-600">Driver Net Earnings</dt>
-                    <dd className="font-medium text-emerald-700">₹{estimate.estimatedDriverNet}</dd>
+                    <dt className="text-slate-600">Distance Charge ({estimate.distanceKm} km × ₹{Number(estimate.ratePerKm).toFixed(2)}/km)</dt>
+                    <dd className="font-semibold">₹{Number(estimate.distanceCharge || 0).toFixed(2)}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-slate-600">Waiting Charges ({estimate.waitingMinutes || 0} min)</dt>
+                    <dd className="font-semibold">₹{Number(estimate.waitingCharges || 0).toFixed(2)}</dd>
+                  </div>
+                  <div className="flex justify-between border-t pt-2">
+                    <dt className="text-slate-700 font-semibold">Estimated Ride Fare</dt>
+                    <dd className="font-bold">₹{Number(estimate.estimatedFare).toFixed(2)}</dd>
+                  </div>
+                  <div className="flex justify-between text-xs text-slate-600">
+                    <dt>Government Commission ({estimate.commissionPercent ?? 3}% included)</dt>
+                    <dd className="font-semibold">₹{Number(estimate.estimatedCommission).toFixed(2)}</dd>
+                  </div>
+                  <div className="flex justify-between text-xs text-emerald-700">
+                    <dt>Driver Net Earnings (after 3% deduction)</dt>
+                    <dd className="font-semibold">₹{Number(estimate.estimatedDriverNet).toFixed(2)}</dd>
                   </div>
                   <div className="flex justify-between text-lg font-extrabold border-t pt-2">
-                    <dt className="flex items-center gap-1"><IndianRupee className="w-4 h-4" /> Estimated Total</dt>
-                    <dd className="text-slate-950">₹{estimate.estimatedFare}</dd>
+                    <dt className="flex items-center gap-1"><IndianRupee className="w-4 h-4" /> Final Payable (Est.)</dt>
+                    <dd className="text-slate-950">₹{Number(estimate.estimatedFare).toFixed(2)}</dd>
                   </div>
                 </dl>
 
@@ -389,11 +447,78 @@ export default function PassengerDashboard() {
                   className="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2"
                 >
                   {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                  Confirm Booking — Demo / Simulated Payment (₹{estimate.estimatedFare})
+                  Confirm Booking — Demo / Simulated Payment (₹{Number(estimate.estimatedFare).toFixed(2)})
                 </button>
                 <p className="text-[11px] text-center text-slate-500">
                   Clearly labelled <strong>Demo / Simulated Payment</strong> — no real money is charged.
                 </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* FAIR FARE CALCULATOR TAB */}
+      {tab === 'calculator' && (
+        <div className="grid lg:grid-cols-2 gap-6">
+          <form onSubmit={runFareCalculator} className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+            <h2 className="font-bold text-lg">Fair Auto-Rickshaw Fare Calculator</h2>
+            <p className="text-xs text-slate-600">
+              Uses the official administrator-configured tariff stored in MongoDB Atlas:{' '}
+              <strong>Base ₹{Number(fareConfig?.baseFare ?? 0).toFixed(2)} + (Distance × ₹{Number(fareConfig?.ratePerKm ?? 40).toFixed(2)}/km) + Waiting (₹{Number(fareConfig?.waitingRatePerMin ?? 0).toFixed(2)}/min)</strong>
+            </p>
+            <div>
+              <label className="block text-sm font-medium mb-1">Distance (km)</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0.1"
+                required
+                value={calcDistance}
+                onChange={(e) => setCalcDistance(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Waiting Time (minutes)</label>
+              <input
+                type="number"
+                min="0"
+                value={calcWaiting}
+                onChange={(e) => setCalcWaiting(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-slate-950 hover:bg-slate-800 text-white font-semibold py-2.5 rounded-xl"
+            >
+              Calculate Official Fare & 3% Commission
+            </button>
+          </form>
+
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+            <h2 className="font-bold text-lg">Transparent Formula Breakdown</h2>
+            {!calcResult ? (
+              <div className="bg-slate-50 border border-dashed border-slate-300 rounded-xl p-8 text-center text-sm text-slate-500">
+                Enter distance and waiting minutes, then click <strong>Calculate Official Fare & 3% Commission</strong>.
+              </div>
+            ) : (
+              <div className="space-y-3 text-sm">
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs font-mono text-emerald-900 space-y-1">
+                  <div className="font-sans font-bold">Total Ride Fare ({calcResult.fareType}):</div>
+                  <div>{calcResult.breakdown.formula}</div>
+                  <div>Govt Commission ({calcResult.breakdown.commissionPercent}%): {calcResult.breakdown.commissionFormula}</div>
+                </div>
+                <dl className="space-y-1.5">
+                  <div className="flex justify-between"><dt className="text-slate-600">Base Fare</dt><dd>₹{calcResult.breakdown.baseFare.toFixed(2)}</dd></div>
+                  <div className="flex justify-between"><dt className="text-slate-600">Distance Charge</dt><dd>₹{calcResult.breakdown.distanceCharge.toFixed(2)}</dd></div>
+                  <div className="flex justify-between"><dt className="text-slate-600">Waiting Charges</dt><dd>₹{calcResult.breakdown.waitingCharges.toFixed(2)}</dd></div>
+                  <div className="flex justify-between font-bold border-t pt-2"><dt>Estimated Ride Fare</dt><dd>₹{calcResult.breakdown.estimatedFare.toFixed(2)}</dd></div>
+                  <div className="flex justify-between text-amber-800"><dt>Government Commission ({calcResult.breakdown.commissionPercent}%)</dt><dd>₹{calcResult.breakdown.estimatedCommission.toFixed(2)}</dd></div>
+                  <div className="flex justify-between text-emerald-700 font-bold"><dt>Driver Net Amount</dt><dd>₹{calcResult.breakdown.estimatedDriverNet.toFixed(2)}</dd></div>
+                </dl>
               </div>
             )}
           </div>
@@ -477,11 +602,13 @@ export default function PassengerDashboard() {
                   <div>
                     <div className="text-xs text-slate-500">Fare Breakdown</div>
                     <div className="font-bold text-emerald-700 text-base">
-                      ₹{t.finalFare ?? t.estimatedFare}{' '}
-                      <span className="text-[11px] text-slate-500 font-normal">({t.finalFare ? 'Final' : 'Est.'})</span>
+                      ₹{Number(t.finalFare ?? t.estimatedFare ?? 0).toFixed(2)}{' '}
+                      <span className="text-[11px] text-slate-500 font-normal">({t.finalFare != null ? 'Final' : 'Estimated'})</span>
                     </div>
                     <div className="text-xs text-slate-500">
-                      ₹{t.fareRatePerKm}/km (₹{t.commissionAmount} commission)
+                      {t.status === 'CANCELLED'
+                        ? 'Cancelled — ₹0.00 commission'
+                        : `${t.commissionPercent ?? 3}% Govt Comm.: ₹${Number(t.commissionAmount || 0).toFixed(2)}`}
                     </div>
                   </div>
                 </div>
@@ -696,10 +823,12 @@ export default function PassengerDashboard() {
               <div className="flex justify-between"><dt className="text-slate-500">Pickup</dt><dd className="text-right">{receiptModal.pickup}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Destination</dt><dd className="text-right">{receiptModal.destination}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Distance</dt><dd>{receiptModal.distanceKm} km</dd></div>
-              <div className="flex justify-between"><dt className="text-slate-500">Fare Rate</dt><dd>₹{receiptModal.fareRatePerKm}/km</dd></div>
-              <div className="flex justify-between"><dt className="text-slate-500">Commission</dt><dd>₹{receiptModal.commissionPerKm}/km (₹{receiptModal.commissionAmount})</dd></div>
-              <div className="flex justify-between"><dt className="text-slate-500">Driver Net</dt><dd>₹{receiptModal.driverNetAmount}</dd></div>
-              <div className="flex justify-between text-base font-extrabold border-t pt-2"><dt>Final Fare</dt><dd className="text-emerald-700">₹{receiptModal.finalFare}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Base Fare</dt><dd>₹{Number(receiptModal.baseFare || 0).toFixed(2)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Distance Charge (₹{Number(receiptModal.fareRatePerKm || 0).toFixed(2)}/km)</dt><dd>₹{Number(receiptModal.distanceCharge || 0).toFixed(2)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Waiting Charges ({receiptModal.waitingMinutes || 0} min)</dt><dd>₹{Number(receiptModal.waitingCharges || 0).toFixed(2)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Govt Commission ({receiptModal.commissionPercent ?? 3}%)</dt><dd>₹{Number(receiptModal.commissionAmount || 0).toFixed(2)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Driver Net</dt><dd>₹{Number(receiptModal.driverNetAmount || 0).toFixed(2)}</dd></div>
+              <div className="flex justify-between text-base font-extrabold border-t pt-2"><dt>Final Fare ({receiptModal.fareType || 'FINAL'})</dt><dd className="text-emerald-700">₹{Number(receiptModal.finalFare || 0).toFixed(2)}</dd></div>
               <div className="text-xs text-slate-500 pt-2">
                 <div>Payment: <strong>{receiptModal.paymentLabel}</strong> ({receiptModal.paymentRef})</div>
                 <div>Booked: {new Date(receiptModal.bookingTime).toLocaleString()}</div>

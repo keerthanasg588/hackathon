@@ -8,7 +8,7 @@ const Complaint = require('../models/Complaint');
 const Inspection = require('../models/Inspection');
 const Violation = require('../models/Violation');
 const AuditLog = require('../models/AuditLog');
-const { getActiveFareConfig } = require('../utils/fare');
+const { getActiveFareConfig, roundMoney } = require('../utils/fare');
 const { logAudit } = require('../utils/audit');
 
 async function getPoliceDashboard(req, res, next) {
@@ -78,7 +78,10 @@ async function getPoliceDashboard(req, res, next) {
         gpsAlerts,
         inspections,
         currentFarePerKm: fareConfig.ratePerKm,
-        commissionPerKm: fareConfig.commissionPerKm,
+        baseFare: fareConfig.baseFare || 0,
+        waitingRatePerMin: fareConfig.waitingRatePerMin || 0,
+        commissionPercent: fareConfig.commissionPercent ?? 3,
+        commissionPerKm: fareConfig.commissionPerKm || 0,
         nightDutyLimitHours: fareConfig.nightDutyLimitHours,
       },
       fareConfig,
@@ -112,7 +115,14 @@ async function getAnalytics(req, res, next) {
       analytics: {
         tripsByStatus,
         complaintsByCategory,
-        revenue: revenueAgg[0] || { totalFare: 0, totalCommission: 0, totalDriverNet: 0, trips: 0 },
+        revenue: revenueAgg[0]
+          ? {
+              totalFare: roundMoney(revenueAgg[0].totalFare),
+              totalCommission: roundMoney(revenueAgg[0].totalCommission),
+              totalDriverNet: roundMoney(revenueAgg[0].totalDriverNet),
+              trips: revenueAgg[0].trips,
+            }
+          : { totalFare: 0, totalCommission: 0, totalDriverNet: 0, trips: 0 },
       },
     });
   } catch (error) {

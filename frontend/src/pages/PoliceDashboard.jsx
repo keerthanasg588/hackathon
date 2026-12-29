@@ -23,12 +23,15 @@ export default function PoliceDashboard() {
   const [inspections, setInspections] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [users, setUsers] = useState([]);
+  const [commPeriod, setCommPeriod] = useState('daily');
+  const [commReport, setCommReport] = useState(null);
   const [notice, setNotice] = useState({ type: '', text: '' });
 
   const [fareForm, setFareForm] = useState({
-    ratePerKm: 40,
-    commissionPerKm: 3,
     baseFare: 0,
+    ratePerKm: 40,
+    waitingRatePerMin: 0,
+    commissionPercent: 3,
     nightDutyLimitHours: 6,
     notes: '',
   });
@@ -40,7 +43,7 @@ export default function PoliceDashboard() {
   async function loadAll() {
     setRefreshing(true);
     try {
-      const [mRes, aRes, dRes, vRes, pRes, cRes, vioRes, iRes, lRes, uRes] = await Promise.all([
+      const [mRes, aRes, dRes, vRes, pRes, cRes, vioRes, iRes, lRes, uRes, rptRes] = await Promise.all([
         api.get('/police/dashboard'),
         api.get('/police/analytics'),
         api.get('/drivers'),
@@ -51,17 +54,20 @@ export default function PoliceDashboard() {
         api.get('/inspections'),
         api.get('/admin/audit-logs'),
         api.get('/admin/users'),
+        api.get(`/commissions/reports?period=${commPeriod}`),
       ]);
       setMetrics(mRes.data.metrics);
       if (mRes.data.fareConfig) {
         setFareForm({
-          ratePerKm: mRes.data.fareConfig.ratePerKm,
-          commissionPerKm: mRes.data.fareConfig.commissionPerKm,
           baseFare: mRes.data.fareConfig.baseFare || 0,
+          ratePerKm: mRes.data.fareConfig.ratePerKm,
+          waitingRatePerMin: mRes.data.fareConfig.waitingRatePerMin || 0,
+          commissionPercent: mRes.data.fareConfig.commissionPercent ?? 3,
           nightDutyLimitHours: mRes.data.fareConfig.nightDutyLimitHours || 6,
           notes: mRes.data.fareConfig.notes || '',
         });
       }
+      setCommReport(rptRes.data);
       setAnalytics(aRes.data.analytics);
       setDrivers(dRes.data.drivers || []);
       setVehicles(vRes.data.vehicles || []);
@@ -80,7 +86,7 @@ export default function PoliceDashboard() {
 
   useEffect(() => {
     loadAll();
-  }, []);
+  }, [commPeriod]);
 
   async function actDriver(id, approvalStatus) {
     try {
@@ -190,6 +196,7 @@ export default function PoliceDashboard() {
     ['vehicles', `Vehicles (${vehicles.length})`],
     ['permits', `Permits (${permits.length})`],
     ['fares', 'Fares & Policy'],
+    ['commissions', '3% Commission Reports'],
     ['complaints', `Complaints (${complaints.length})`],
     ['violations', `Violations & Alerts (${violations.length})`],
     ['audit', 'Audit Log'],
@@ -209,7 +216,7 @@ export default function PoliceDashboard() {
         ['Open / Resolved Complaints', `${metrics.openComplaints} / ${metrics.resolvedComplaints}`],
         ['Permit Expiries', metrics.permitExpiries],
         ['Violations / GPS Alerts', `${metrics.violations} / ${metrics.gpsAlerts}`],
-        ['Current Fare', `₹${metrics.currentFarePerKm}/km (₹${metrics.commissionPerKm} comm.)`],
+        ['Current Fare', `Base ₹${Number(metrics.baseFare || 0).toFixed(2)} + ₹${Number(metrics.currentFarePerKm || 0).toFixed(2)}/km (${metrics.commissionPercent ?? 3}%)`],
       ]
     : [];
 
@@ -271,9 +278,9 @@ export default function PoliceDashboard() {
                 <h3 className="font-bold text-sm">Revenue & Commission Summary</h3>
                 <div className="text-sm space-y-1">
                   <div>Completed Trips: <strong>{analytics.revenue.trips}</strong></div>
-                  <div>Gross Fare: <strong>₹{analytics.revenue.totalFare}</strong></div>
-                  <div>Commission (₹{metrics.commissionPerKm}/km): <strong>₹{analytics.revenue.totalCommission}</strong></div>
-                  <div className="text-emerald-700">Driver Net: <strong>₹{analytics.revenue.totalDriverNet}</strong></div>
+                  <div>Gross Fare: <strong>₹{Number(analytics.revenue.totalFare || 0).toFixed(2)}</strong></div>
+                  <div>Govt Commission ({metrics.commissionPercent ?? 3}%): <strong>₹{Number(analytics.revenue.totalCommission || 0).toFixed(2)}</strong></div>
+                  <div className="text-emerald-700">Driver Net: <strong>₹{Number(analytics.revenue.totalDriverNet || 0).toFixed(2)}</strong></div>
                 </div>
               </div>
               <div className="bg-white border rounded-2xl p-5 space-y-2">
@@ -370,33 +377,160 @@ export default function PoliceDashboard() {
       {/* FARES & POLICY */}
       {tab === 'fares' && (
         <form onSubmit={saveFare} className="max-w-xl bg-white border rounded-2xl p-6 shadow-sm space-y-4">
-          <h2 className="font-bold text-lg flex items-center gap-2"><IndianRupee className="w-5 h-5" /> Approved Fare, Commission & Night-Duty Config</h2>
+          <h2 className="font-bold text-lg flex items-center gap-2"><IndianRupee className="w-5 h-5" /> Approved Tariff & 3% Commission Policy</h2>
           <div className="grid sm:grid-cols-2 gap-3 text-sm">
             <div>
-              <label className="block font-medium mb-1">Approved Fare (₹/km)</label>
-              <input type="number" required value={fareForm.ratePerKm} onChange={(e) => setFareForm({ ...fareForm, ratePerKm: e.target.value })} className="w-full rounded-xl border px-3 py-2" />
+              <label className="block font-medium mb-1">Approved Base Fare (₹)</label>
+              <input type="number" step="0.01" min="0" required value={fareForm.baseFare} onChange={(e) => setFareForm({ ...fareForm, baseFare: e.target.value })} className="w-full rounded-xl border px-3 py-2" />
             </div>
             <div>
-              <label className="block font-medium mb-1">Commission (₹/km)</label>
-              <input type="number" required value={fareForm.commissionPerKm} onChange={(e) => setFareForm({ ...fareForm, commissionPerKm: e.target.value })} className="w-full rounded-xl border px-3 py-2" />
+              <label className="block font-medium mb-1">Per KM Rate (₹/km)</label>
+              <input type="number" step="0.01" min="1" required value={fareForm.ratePerKm} onChange={(e) => setFareForm({ ...fareForm, ratePerKm: e.target.value })} className="w-full rounded-xl border px-3 py-2" />
             </div>
             <div>
-              <label className="block font-medium mb-1">Base Fare (₹)</label>
-              <input type="number" value={fareForm.baseFare} onChange={(e) => setFareForm({ ...fareForm, baseFare: e.target.value })} className="w-full rounded-xl border px-3 py-2" />
+              <label className="block font-medium mb-1">Waiting Charge (₹/min)</label>
+              <input type="number" step="0.01" min="0" value={fareForm.waitingRatePerMin} onChange={(e) => setFareForm({ ...fareForm, waitingRatePerMin: e.target.value })} className="w-full rounded-xl border px-3 py-2" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Govt Commission (%)</label>
+              <input type="number" step="0.01" min="0" max="100" required value={fareForm.commissionPercent} onChange={(e) => setFareForm({ ...fareForm, commissionPercent: e.target.value })} className="w-full rounded-xl border px-3 py-2" />
             </div>
             <div>
               <label className="block font-medium mb-1">Night-Duty Limit (hrs)</label>
-              <input type="number" required value={fareForm.nightDutyLimitHours} onChange={(e) => setFareForm({ ...fareForm, nightDutyLimitHours: e.target.value })} className="w-full rounded-xl border px-3 py-2" />
+              <input type="number" min="1" max="12" required value={fareForm.nightDutyLimitHours} onChange={(e) => setFareForm({ ...fareForm, nightDutyLimitHours: e.target.value })} className="w-full rounded-xl border px-3 py-2" />
             </div>
           </div>
-          <p className="text-xs text-slate-600">
-            Driver net earnings per km: <strong>₹{Number(fareForm.ratePerKm) - Number(fareForm.commissionPerKm)}/km</strong>
-          </p>
+          {(() => {
+            const exFare = Number(fareForm.baseFare || 0) + 10 * Number(fareForm.ratePerKm || 0);
+            const exComm = (exFare * Number(fareForm.commissionPercent || 0)) / 100;
+            const exNet = exFare - exComm;
+            return (
+              <div className="bg-slate-50 border rounded-xl p-3 text-xs font-mono text-slate-700">
+                10 km Preview: ₹{Number(fareForm.baseFare || 0).toFixed(2)} + (10 × ₹{Number(fareForm.ratePerKm || 0).toFixed(2)}) ={' '}
+                <strong>₹{exFare.toFixed(2)}</strong> | {fareForm.commissionPercent}% Comm.: <strong>₹{exComm.toFixed(2)}</strong> | Driver Net:{' '}
+                <strong className="text-emerald-700">₹{exNet.toFixed(2)}</strong>
+              </div>
+            );
+          })()}
           <input value={fareForm.notes} onChange={(e) => setFareForm({ ...fareForm, notes: e.target.value })} placeholder="Official order / note" className="w-full rounded-xl border px-3 py-2 text-sm" />
           <button type="submit" className="bg-slate-950 text-white font-semibold px-5 py-2.5 rounded-xl text-sm">
             Save to MongoDB Atlas
           </button>
         </form>
+      )}
+
+      {/* 3% GOVERNMENT COMMISSION REPORTS */}
+      {tab === 'commissions' && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-bold text-lg">3% Government Commission & Transaction Reports</h2>
+            <div className="flex gap-2">
+              {['daily', 'weekly', 'monthly'].map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setCommPeriod(p)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold capitalize ${
+                    commPeriod === p ? 'bg-slate-950 text-yellow-400' : 'bg-white border text-slate-700'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {commReport?.summary && (
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="bg-white border rounded-2xl p-4">
+                <div className="text-xs text-slate-500">Completed Rides</div>
+                <div className="text-xl font-extrabold">{commReport.summary.totalRidesCompleted}</div>
+              </div>
+              <div className="bg-white border rounded-2xl p-4">
+                <div className="text-xs text-slate-500">Cancelled (₹0 Comm.)</div>
+                <div className="text-xl font-extrabold text-slate-600">{commReport.summary.cancelledRidesNoCommission}</div>
+              </div>
+              <div className="bg-white border rounded-2xl p-4">
+                <div className="text-xs text-slate-500">Total Ride Revenue</div>
+                <div className="text-xl font-extrabold">₹{Number(commReport.summary.totalRevenue || 0).toFixed(2)}</div>
+              </div>
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                <div className="text-xs text-amber-800 font-semibold">Total 3% Govt Commission</div>
+                <div className="text-xl font-extrabold text-amber-900">₹{Number(commReport.summary.totalCommission || 0).toFixed(2)}</div>
+              </div>
+              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4">
+                <div className="text-xs text-emerald-800 font-semibold">Total Driver Earnings</div>
+                <div className="text-xl font-extrabold text-emerald-900">₹{Number(commReport.summary.totalDriverEarnings || 0).toFixed(2)}</div>
+              </div>
+            </div>
+          )}
+
+          <div className="bg-white border rounded-2xl overflow-x-auto">
+            <div className="px-4 py-3 border-b font-bold text-sm capitalize">{commPeriod} Summary Report</div>
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-100 text-slate-600 uppercase">
+                <tr>
+                  <th className="p-3">Period</th>
+                  <th className="p-3">Completed Rides</th>
+                  <th className="p-3">Total Revenue</th>
+                  <th className="p-3">3% Commission</th>
+                  <th className="p-3">Driver Earnings</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {!commReport?.reportRows?.length ? (
+                  <tr><td colSpan={5} className="p-5 text-center text-slate-500">No completed ride commission records yet. Complete a ride to generate the first 3% ledger entry.</td></tr>
+                ) : (
+                  commReport.reportRows.map((row) => (
+                    <tr key={row.period}>
+                      <td className="p-3 font-mono font-bold">{row.period}</td>
+                      <td className="p-3">{row.ridesCompleted}</td>
+                      <td className="p-3">₹{Number(row.totalRevenue).toFixed(2)}</td>
+                      <td className="p-3 font-semibold text-amber-800">₹{Number(row.totalCommission).toFixed(2)}</td>
+                      <td className="p-3 font-semibold text-emerald-700">₹{Number(row.totalDriverEarnings).toFixed(2)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="bg-white border rounded-2xl overflow-x-auto">
+            <div className="px-4 py-3 border-b font-bold text-sm">Individual Commission Records</div>
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-100 text-slate-600 uppercase">
+                <tr>
+                  <th className="p-3">Txn ID</th>
+                  <th className="p-3">Trip</th>
+                  <th className="p-3">Driver</th>
+                  <th className="p-3">Dist.</th>
+                  <th className="p-3">Final Fare</th>
+                  <th className="p-3">3% Comm.</th>
+                  <th className="p-3">Driver Net</th>
+                  <th className="p-3">Completed</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {!commReport?.records?.length ? (
+                  <tr><td colSpan={8} className="p-5 text-center text-slate-500">No individual commission transactions recorded yet.</td></tr>
+                ) : (
+                  commReport.records.map((r) => (
+                    <tr key={r._id}>
+                      <td className="p-3 font-mono">{r.transactionCode}</td>
+                      <td className="p-3 font-mono font-semibold">{r.tripCode}</td>
+                      <td className="p-3">{r.driver?.user?.name || 'Driver'}</td>
+                      <td className="p-3">{r.distanceKm} km</td>
+                      <td className="p-3 font-semibold">₹{Number(r.finalFare).toFixed(2)}</td>
+                      <td className="p-3 text-amber-800 font-semibold">₹{Number(r.commissionAmount).toFixed(2)}</td>
+                      <td className="p-3 text-emerald-700 font-semibold">₹{Number(r.driverNetAmount).toFixed(2)}</td>
+                      <td className="p-3 font-mono">{new Date(r.completedAt).toLocaleString()}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
 
       {/* COMPLAINTS */}

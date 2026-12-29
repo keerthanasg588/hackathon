@@ -8,8 +8,10 @@ const {
   updateActiveFare,
   getStands,
   getPlaces,
+  calculateFare,
   getPublicHighlights,
 } = require('../controllers/fareController');
+const { getCommissionReports, getDriverCommissionSummary } = require('../controllers/commissionController');
 
 const {
   upsertDriverProfile,
@@ -73,8 +75,11 @@ const router = express.Router();
 
 // Public fare, stands, places, and QR verification (token-only, sanitized output)
 router.get('/fares/active', getActiveFare);
+router.post('/fares/calculate', calculateFare);
 router.get('/fares/history', protect, authorize('POLICE', 'ADMIN'), getFareHistory);
 router.put('/fares/active', protect, authorize('POLICE', 'ADMIN'), updateActiveFare);
+router.get('/commissions/reports', protect, authorize('ADMIN', 'POLICE'), getCommissionReports);
+router.get('/commissions/driver/summary', protect, authorize('DRIVER'), getDriverCommissionSummary);
 router.get('/stands', getStands);
 router.get('/places', getPlaces);
 router.get('/public/highlights', getPublicHighlights);

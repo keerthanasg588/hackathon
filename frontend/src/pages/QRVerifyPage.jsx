@@ -286,12 +286,12 @@ export default function QRVerifyPage() {
                 <div><strong>Destination:</strong> {result.trip.destination}</div>
                 <div><strong>Distance / ETA:</strong> {result.trip.distanceKm} km • ~{result.trip.etaMinutes} min</div>
                 <div>
-                  <strong>Approved Rate:</strong> ₹{result.trip.fareRatePerKm}/km (₹{result.trip.commissionPerKm}/km commission)
+                  <strong>Approved Rate:</strong> ₹{Number(result.trip.fareRatePerKm || 0).toFixed(2)}/km • Base: ₹{Number(result.trip.baseFare || 0).toFixed(2)} • Govt Commission: {result.trip.commissionPercent ?? 3}%
                 </div>
                 <div className="text-sm font-bold text-emerald-700">
-                  Fare: ₹{result.trip.finalFare ?? result.trip.estimatedFare}{' '}
+                  Fare: ₹{Number(result.trip.finalFare ?? result.trip.estimatedFare ?? 0).toFixed(2)}{' '}
                   <span className="text-[11px] font-normal text-slate-500">
-                    ({result.trip.finalFare ? 'Final' : 'Estimated'})
+                    ({result.trip.finalFare != null ? 'Final' : 'Estimated'})
                   </span>
                 </div>
                 <div className="flex items-center justify-between pt-1">

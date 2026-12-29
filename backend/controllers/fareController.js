@@ -2,7 +2,7 @@ const FareConfiguration = require('../models/FareConfiguration');
 const AutoStand = require('../models/AutoStand');
 const Rating = require('../models/Rating');
 const Driver = require('../models/Driver');
-const { getActiveFareConfig, isNightHour } = require('../utils/fare');
+const { getActiveFareConfig, calculateFareBreakdown, isNightHour, roundMoney } = require('../utils/fare');
 const { SHIVAMOGGA_PLACES } = require('../utils/maps');
 const { logAudit } = require('../utils/audit');
 
@@ -31,17 +31,19 @@ async function updateActiveFare(req, res, next) {
   try {
     const {
       ratePerKm,
-      commissionPerKm,
+      commissionPercent = 3,
       baseFare = 0,
+      waitingRatePerMin = 0,
       nightDutyStartHour = 22,
       nightDutyEndHour = 5,
       nightDutyLimitHours = 6,
-      notes = 'Updated approved fare configuration',
+      notes = 'Updated approved fare tariff',
     } = req.body;
 
     const rate = Number(ratePerKm);
-    const comm = Number(commissionPerKm);
+    const commPct = Number(commissionPercent);
     const base = Number(baseFare);
+    const waitRate = Number(waitingRatePerMin);
     const startH = Number(nightDutyStartHour);
     const endH = Number(nightDutyEndHour);
     const limitH = Number(nightDutyLimitHours);
@@ -49,14 +51,17 @@ async function updateActiveFare(req, res, next) {
     if (!Number.isFinite(rate) || rate < 1) {
       return res.status(400).json({ ok: false, message: 'ratePerKm must be a positive number.' });
     }
-    if (!Number.isFinite(comm) || comm < 0 || comm >= rate) {
+    if (!Number.isFinite(commPct) || commPct < 0 || commPct > 100) {
       return res.status(400).json({
         ok: false,
-        message: 'commissionPerKm must be >= 0 and less than ratePerKm.',
+        message: 'commissionPercent must be between 0 and 100.',
       });
     }
     if (!Number.isFinite(base) || base < 0) {
       return res.status(400).json({ ok: false, message: 'baseFare must be 0 or greater.' });
+    }
+    if (!Number.isFinite(waitRate) || waitRate < 0) {
+      return res.status(400).json({ ok: false, message: 'waitingRatePerMin must be 0 or greater.' });
     }
     if (!Number.isInteger(startH) || startH < 0 || startH > 23 || !Number.isInteger(endH) || endH < 0 || endH > 23) {
       return res.status(400).json({ ok: false, message: 'Night-duty start and end hours must be integers between 0 and 23.' });
@@ -67,9 +72,11 @@ async function updateActiveFare(req, res, next) {
 
     await FareConfiguration.updateMany({ isActive: true }, { isActive: false });
     const fareConfig = await FareConfiguration.create({
-      ratePerKm: rate,
-      commissionPerKm: comm,
-      baseFare: base,
+      ratePerKm: roundMoney(rate),
+      commissionPercent: roundMoney(commPct),
+      commissionPerKm: 0,
+      baseFare: roundMoney(base),
+      waitingRatePerMin: roundMoney(waitRate),
       nightDutyStartHour: startH,
       nightDutyEndHour: endH,
       nightDutyLimitHours: limitH,
@@ -85,7 +92,7 @@ async function updateActiveFare(req, res, next) {
       action: 'FARE_CONFIG_UPDATED',
       entityType: 'FARE_CONFIGURATION',
       entityId: fareConfig._id,
-      details: { ratePerKm: rate, commissionPerKm: comm, nightDutyLimitHours },
+      details: { ratePerKm: fareConfig.ratePerKm, baseFare: fareConfig.baseFare, waitingRatePerMin: fareConfig.waitingRatePerMin, commissionPercent: fareConfig.commissionPercent, nightDutyLimitHours: limitH },
     });
 
     return res.status(201).json({ ok: true, fareConfig });
@@ -105,6 +112,36 @@ async function getStands(req, res, next) {
 
 function getPlaces(req, res) {
   return res.json({ ok: true, places: SHIVAMOGGA_PLACES });
+}
+
+async function calculateFare(req, res, next) {
+  try {
+    const distanceKm = Number(req.body.distanceKm);
+    const waitingMinutes = Number(req.body.waitingMinutes || 0);
+    if (!Number.isFinite(distanceKm) || distanceKm <= 0) {
+      return res.status(400).json({ ok: false, message: 'Please provide a valid distance greater than 0 km.' });
+    }
+    if (!Number.isFinite(waitingMinutes) || waitingMinutes < 0) {
+      return res.status(400).json({ ok: false, message: 'Waiting minutes must be 0 or greater.' });
+    }
+
+    const fareConfig = await getActiveFareConfig();
+    const breakdown = calculateFareBreakdown(distanceKm, fareConfig, { waitingMinutes });
+
+    return res.json({
+      ok: true,
+      fareType: 'ESTIMATED',
+      tariff: {
+        baseFare: fareConfig.baseFare || 0,
+        ratePerKm: fareConfig.ratePerKm,
+        waitingRatePerMin: fareConfig.waitingRatePerMin || 0,
+        commissionPercent: fareConfig.commissionPercent ?? 3,
+      },
+      breakdown,
+    });
+  } catch (error) {
+    return next(error);
+  }
 }
 
 async function getPublicHighlights(req, res, next) {
@@ -168,4 +205,4 @@ async function getPublicHighlights(req, res, next) {
   }
 }
 
-module.exports = { getActiveFare, getFareHistory, updateActiveFare, getStands, getPlaces, getPublicHighlights };
+module.exports = { getActiveFare, getFareHistory, updateActiveFare, getStands, getPlaces, calculateFare, getPublicHighlights };

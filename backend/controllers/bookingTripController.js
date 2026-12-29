@@ -7,8 +7,9 @@ const Trip = require('../models/Trip');
 const QRVerification = require('../models/QRVerification');
 const Rating = require('../models/Rating');
 const Violation = require('../models/Violation');
+const CommissionRecord = require('../models/CommissionRecord');
 const { estimateRoute } = require('../utils/maps');
-const { getActiveFareConfig, calculateFareBreakdown, isNightHour } = require('../utils/fare');
+const { getActiveFareConfig, calculateFareBreakdown, isNightHour, roundMoney } = require('../utils/fare');
 const { generateCode, generateQRToken } = require('../utils/codes');
 const { isDocumentExpired } = require('../utils/permits');
 const { logAudit } = require('../utils/audit');
@@ -48,19 +49,24 @@ async function findEligibleDriver(fareConfig, enforceNight = false) {
 
 async function estimateBooking(req, res, next) {
   try {
-    const { pickup, destination } = req.body;
+    const { pickup, destination, waitingMinutes = 0 } = req.body;
     if (!pickup || !destination) {
       return res.status(400).json({ ok: false, message: 'Pickup and destination are required.' });
     }
+    const safeWaiting = Number(waitingMinutes || 0);
+    if (!Number.isFinite(safeWaiting) || safeWaiting < 0) {
+      return res.status(400).json({ ok: false, message: 'Waiting minutes must be 0 or greater.' });
+    }
     const fareConfig = await getActiveFareConfig();
     const route = await estimateRoute(pickup, destination);
-    const fare = calculateFareBreakdown(route.distanceKm, fareConfig);
+    const fare = calculateFareBreakdown(route.distanceKm, fareConfig, { waitingMinutes: safeWaiting });
 
     return res.json({
       ok: true,
       estimate: {
         ...route,
         ...fare,
+        fareType: 'ESTIMATED',
         nightDutyActiveNow: isNightHour(fareConfig),
         nightDutyLimitHours: fareConfig.nightDutyLimitHours,
         fareConfigId: fareConfig._id,
@@ -73,14 +79,15 @@ async function estimateBooking(req, res, next) {
 
 async function createBooking(req, res, next) {
   try {
-    const { pickup, destination, channel = 'WEB', simulatedNightBooking = false } = req.body;
+    const { pickup, destination, waitingMinutes = 0, channel = 'WEB', simulatedNightBooking = false } = req.body;
     if (!pickup || !destination) {
       return res.status(400).json({ ok: false, message: 'Pickup and destination are required.' });
     }
+    const safeWaiting = Math.max(0, Number(waitingMinutes || 0));
 
     const fareConfig = await getActiveFareConfig();
     const route = await estimateRoute(pickup, destination);
-    const fare = calculateFareBreakdown(route.distanceKm, fareConfig);
+    const fare = calculateFareBreakdown(route.distanceKm, fareConfig, { waitingMinutes: safeWaiting });
 
     const match = await findEligibleDriver(fareConfig, Boolean(simulatedNightBooking));
     if (!match) {
@@ -110,8 +117,14 @@ async function createBooking(req, res, next) {
       destination: route.destination,
       distanceKm: fare.distanceKm,
       etaMinutes: route.etaMinutes,
+      baseFare: fare.baseFare,
       fareRatePerKm: fare.ratePerKm,
-      commissionPerKm: fare.commissionPerKm,
+      distanceCharge: fare.distanceCharge,
+      waitingMinutes: fare.waitingMinutes,
+      waitingRatePerMin: fare.waitingRatePerMin,
+      waitingCharges: fare.waitingCharges,
+      commissionPercent: fare.commissionPercent,
+      commissionPerKm: 0,
       estimatedFare: fare.estimatedFare,
       estimatedCommission: fare.estimatedCommission,
       estimatedDriverNet: fare.estimatedDriverNet,
@@ -127,15 +140,23 @@ async function createBooking(req, res, next) {
       passenger: req.user._id,
       driver: driver._id,
       vehicle: vehicle._id,
+      fareConfig: fareConfig._id,
       pickup: route.pickup,
       destination: route.destination,
       distanceKm: fare.distanceKm,
       etaMinutes: route.etaMinutes,
+      baseFare: fare.baseFare,
       fareRatePerKm: fare.ratePerKm,
-      commissionPerKm: fare.commissionPerKm,
+      distanceCharge: fare.distanceCharge,
+      waitingMinutes: fare.waitingMinutes,
+      waitingRatePerMin: fare.waitingRatePerMin,
+      waitingCharges: fare.waitingCharges,
+      commissionPercent: fare.commissionPercent,
+      commissionPerKm: 0,
       estimatedFare: fare.estimatedFare,
       commissionAmount: fare.estimatedCommission,
       driverNetAmount: fare.estimatedDriverNet,
+      commissionRecorded: false,
       mapMode: route.mapMode,
       channel: safeChannel,
       status: 'REQUESTED',
@@ -303,9 +324,55 @@ async function handleTransition(req, res, next, targetStatus, actorMode) {
     if (targetStatus === 'ACCEPTED') trip.acceptedAt = new Date();
     if (targetStatus === 'STARTED') trip.startedAt = new Date();
     if (targetStatus === 'COMPLETED') {
-      trip.completedAt = new Date();
-      trip.finalFare = trip.estimatedFare;
+      // Fairness rule: NEVER allow drivers to manually override the calculated fare.
+      // Compute final fare & exact 3% government commission ONLY ONCE per completed ride.
+      const completedAt = new Date();
+      const baseFare = roundMoney(trip.baseFare || 0);
+      const ratePerKm = roundMoney(trip.fareRatePerKm);
+      const distanceCharge = roundMoney(trip.distanceCharge || trip.distanceKm * ratePerKm);
+      const waitingCharges = roundMoney(trip.waitingCharges || 0);
+      const commPct = Number.isFinite(Number(trip.commissionPercent)) ? Number(trip.commissionPercent) : 3;
+      const finalFare = roundMoney(baseFare + distanceCharge + waitingCharges);
+      const commissionAmount = roundMoney((finalFare * commPct) / 100);
+      const driverNetAmount = roundMoney(finalFare - commissionAmount);
+
+      trip.completedAt = completedAt;
+      trip.finalFare = finalFare;
+      trip.commissionPercent = commPct;
+      trip.commissionAmount = commissionAmount;
+      trip.driverNetAmount = driverNetAmount;
+      trip.commissionRecorded = true;
       trip.receiptCode = trip.receiptCode || generateCode('RCPT');
+
+      const existingCommission = await CommissionRecord.findOne({ trip: trip._id });
+      if (!existingCommission) {
+        await CommissionRecord.create({
+          transactionCode: generateCode('COM'),
+          trip: trip._id,
+          booking: trip.booking?._id || trip.booking,
+          passenger: trip.passenger,
+          driver: trip.driver,
+          vehicle: trip.vehicle,
+          fareConfig: trip.fareConfig,
+          tripCode: trip.tripCode,
+          receiptCode: trip.receiptCode,
+          pickupLabel: trip.pickup?.label || '',
+          destinationLabel: trip.destination?.label || '',
+          distanceKm: trip.distanceKm,
+          baseFare,
+          ratePerKm,
+          distanceCharge,
+          waitingMinutes: trip.waitingMinutes || 0,
+          waitingRatePerMin: trip.waitingRatePerMin || 0,
+          waitingCharges,
+          estimatedFare: trip.estimatedFare,
+          finalFare,
+          commissionPercent: commPct,
+          commissionAmount,
+          driverNetAmount,
+          completedAt,
+        });
+      }
 
       const fareConfig = await getActiveFareConfig();
       if (driver && isNightHour(fareConfig)) {
@@ -318,7 +385,11 @@ async function handleTransition(req, res, next, targetStatus, actorMode) {
       }
     }
     if (targetStatus === 'CANCELLED') {
+      // Fairness rule: NEVER charge commission on cancelled rides.
       trip.cancelledAt = new Date();
+      trip.commissionAmount = 0;
+      trip.driverNetAmount = 0;
+      trip.commissionRecorded = false;
       trip.cancelReason = req.body.reason || (actorMode === 'DRIVER' ? 'Rejected by driver' : 'Cancelled by user');
     }
 
@@ -381,11 +452,18 @@ async function getReceipt(req, res, next) {
         pickup: trip.pickup?.label,
         destination: trip.destination?.label,
         distanceKm: trip.distanceKm,
-        fareRatePerKm: trip.fareRatePerKm,
-        commissionPerKm: trip.commissionPerKm,
-        commissionAmount: trip.commissionAmount,
-        driverNetAmount: trip.driverNetAmount,
-        finalFare: trip.finalFare ?? trip.estimatedFare,
+        baseFare: roundMoney(trip.baseFare || 0),
+        fareRatePerKm: roundMoney(trip.fareRatePerKm),
+        distanceCharge: roundMoney(trip.distanceCharge || trip.distanceKm * trip.fareRatePerKm),
+        waitingMinutes: trip.waitingMinutes || 0,
+        waitingRatePerMin: roundMoney(trip.waitingRatePerMin || 0),
+        waitingCharges: roundMoney(trip.waitingCharges || 0),
+        commissionPercent: Number.isFinite(Number(trip.commissionPercent)) ? Number(trip.commissionPercent) : 3,
+        commissionAmount: roundMoney(trip.commissionAmount),
+        driverNetAmount: roundMoney(trip.driverNetAmount),
+        estimatedFare: roundMoney(trip.estimatedFare),
+        finalFare: roundMoney(trip.finalFare ?? trip.estimatedFare),
+        fareType: 'FINAL',
         mapMode: trip.mapMode,
         channel: trip.channel,
         bookingTime: trip.bookingTime,

@@ -21,6 +21,7 @@ export default function DriverDashboard() {
   const [permits, setPermits] = useState([]);
   const [fareConfig, setFareConfig] = useState(null);
   const [trips, setTrips] = useState([]);
+  const [commSummary, setCommSummary] = useState(null);
   const [notice, setNotice] = useState({ type: '', text: '' });
 
   const [profileForm, setProfileForm] = useState({ licenceNumber: '', licenceExpiry: '' });
@@ -40,10 +41,11 @@ export default function DriverDashboard() {
 
   async function loadAll() {
     try {
-      const [dRes, vRes, tRes] = await Promise.all([
+      const [dRes, vRes, tRes, cRes] = await Promise.all([
         api.get('/drivers/me'),
         api.get('/vehicles/me'),
         api.get('/trips/assigned'),
+        api.get('/commissions/driver/summary'),
       ]);
       setDriver(dRes.data.driver);
       setDocuments(dRes.data.documents || []);
@@ -51,6 +53,7 @@ export default function DriverDashboard() {
       setFareConfig(dRes.data.fareConfig);
       setVehicles(vRes.data.vehicles || []);
       setTrips(tRes.data.trips || []);
+      setCommSummary(cRes.data);
       if (dRes.data.driver) {
         setProfileForm({
           licenceNumber: dRes.data.driver.licenceNumber || '',
@@ -168,8 +171,8 @@ export default function DriverDashboard() {
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Driver Dashboard</h1>
           <p className="text-sm text-slate-600">
-            Driver net earnings: <strong>₹{(fareConfig?.ratePerKm ?? 40) - (fareConfig?.commissionPerKm ?? 3)}/km</strong>{' '}
-            (₹{fareConfig?.ratePerKm ?? 40}/km fare − ₹{fareConfig?.commissionPerKm ?? 3}/km commission)
+            Official locked tariff: <strong>Base ₹{Number(fareConfig?.baseFare ?? 0).toFixed(2)} + ₹{Number(fareConfig?.ratePerKm ?? 40).toFixed(2)}/km</strong>{' '}
+            • Govt Commission: <strong>{fareConfig?.commissionPercent ?? 3}%</strong> (drivers cannot edit fares)
           </p>
         </div>
         {driver && (
@@ -251,6 +254,28 @@ export default function DriverDashboard() {
         </div>
       )}
 
+      {/* Driver Earnings Summary (3% Govt Commission) */}
+      {commSummary?.summary && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <div className="text-xs text-slate-500">Completed Rides</div>
+            <div className="text-xl font-extrabold text-slate-900 mt-1">{commSummary.summary.completedRides}</div>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <div className="text-xs text-slate-500">Total Ride Fare</div>
+            <div className="text-xl font-extrabold text-slate-900 mt-1">₹{Number(commSummary.summary.totalRideFare || 0).toFixed(2)}</div>
+          </div>
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <div className="text-xs text-slate-500">Govt Commission ({commSummary.summary.commissionPercent}%)</div>
+            <div className="text-xl font-extrabold text-amber-700 mt-1">− ₹{Number(commSummary.summary.totalCommissionDeducted || 0).toFixed(2)}</div>
+          </div>
+          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 shadow-sm">
+            <div className="text-xs text-emerald-700 font-semibold">Driver Net Earnings</div>
+            <div className="text-xl font-extrabold text-emerald-800 mt-1">₹{Number(commSummary.summary.totalDriverNetEarnings || 0).toFixed(2)}</div>
+          </div>
+        </div>
+      )}
+
       {/* Assigned Trips */}
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
         <h2 className="font-bold text-lg">Booking Requests & Trip History</h2>
@@ -268,8 +293,16 @@ export default function DriverDashboard() {
                   {t.pickup?.label} → {t.destination?.label} ({t.distanceKm} km)
                 </div>
                 <div className="text-xs text-slate-600">
-                  Total Fare: <strong>₹{t.finalFare ?? t.estimatedFare}</strong> • Commission: ₹{t.commissionAmount} •{' '}
-                  <strong className="text-emerald-700">Your Net: ₹{t.driverNetAmount}</strong>
+                  {t.status === 'CANCELLED' ? (
+                    <span>Cancelled — <strong>₹0.00 commission</strong> (no charge on cancelled rides)</span>
+                  ) : (
+                    <>
+                      Total Fare ({t.finalFare != null ? 'Final' : 'Est.'}):{' '}
+                      <strong>₹{Number(t.finalFare ?? t.estimatedFare ?? 0).toFixed(2)}</strong> • Govt Commission ({t.commissionPercent ?? 3}%):{' '}
+                      <strong>₹{Number(t.commissionAmount || 0).toFixed(2)}</strong> •{' '}
+                      <strong className="text-emerald-700">Your Net: ₹{Number(t.driverNetAmount || 0).toFixed(2)}</strong>
+                    </>
+                  )}
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
                   {t.status === 'REQUESTED' && (

@@ -136,7 +136,7 @@ export default function HomePage() {
               <div className="flex items-center justify-between bg-slate-800 px-3 py-2 rounded-lg">
                 <span className="text-slate-400">Approved Fare Rate</span>
                 <span className="text-white font-bold">
-                  ₹{fare?.ratePerKm ?? 40}/km (₹{fare?.commissionPerKm ?? 3}/km commission)
+                  ₹{Number(fare?.ratePerKm ?? 40).toFixed(2)}/km (Base ₹{Number(fare?.baseFare ?? 0).toFixed(2)} • {fare?.commissionPercent ?? 3}% Govt Comm.)
                 </span>
               </div>
               <div className="flex items-center justify-between bg-slate-800 px-3 py-2 rounded-lg">
@@ -163,10 +163,10 @@ export default function HomePage() {
       <section className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2 shadow-sm">
           <IndianRupee className="w-6 h-6 text-emerald-700" />
-          <h3 className="font-bold text-slate-900">Transparent ₹40/km Fare</h3>
+          <h3 className="font-bold text-slate-900">Fair Fare & 3% Commission</h3>
           <p className="text-sm text-slate-600">
-            DB-backed fare engine with <strong>₹3/km commission</strong> and{' '}
-            <strong>₹37/km driver net</strong> shown upfront before simulated prepayment.
+            DB-backed tariff: <strong>Base + (Distance × ₹/km) + Waiting</strong> with exact{' '}
+            <strong>{fare?.commissionPercent ?? 3}% Govt Commission</strong> rounded to 2 decimals.
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2 shadow-sm">
