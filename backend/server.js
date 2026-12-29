@@ -1,5 +1,6 @@
 require('dotenv').config();
 
+const os = require('os');
 const express = require('express');
 const cors = require('cors');
 const morgan = require('morgan');
@@ -16,10 +17,28 @@ const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
   .split(',')
   .map((o) => o.trim());
 
+function getLocalInterfaceIps() {
+  const ips = new Set(['localhost', '127.0.0.1']);
+  const nets = os.networkInterfaces();
+  for (const addrs of Object.values(nets)) {
+    for (const addr of addrs || []) {
+      if (addr.family === 'IPv4' && addr.address) {
+        ips.add(addr.address);
+      }
+    }
+  }
+  return ips;
+}
+
 function isAllowedOrigin(origin) {
   if (!origin) return true;
   if (allowedOrigins.includes(origin)) return true;
-  // Allow localhost and private LAN IPv4 addresses so mobile phones on the same Wi-Fi can scan & verify QRs
+  try {
+    const parsed = new URL(origin);
+    const localIps = getLocalInterfaceIps();
+    if (localIps.has(parsed.hostname)) return true;
+  } catch {}
+  // Allow private RFC1918 LAN IPv4 addresses so mobile phones on the same Wi-Fi can scan & verify QRs
   return /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)(:\d+)?$/i.test(
     origin
   );
