@@ -197,6 +197,11 @@ async function verifyQRToken(req, res, next) {
         driverId: qr.driver?.driverCode || '',
         verificationStatus: driverApproved ? 'APPROVED • GOVT VERIFIED' : qr.driver?.approvalStatus || 'INVALID',
         avgRating: qr.driver?.avgRating || 0,
+        lastKnownLat: Number(qr.driver?.lastKnownLat ?? 13.9301),
+        lastKnownLng: Number(qr.driver?.lastKnownLng ?? 75.5681),
+        isDemoLocation: qr.driver?.isDemoLocation !== false,
+        lastLocationUpdatedAt: qr.driver?.lastLocationUpdatedAt || null,
+        mapsUrl: `https://www.google.com/maps?q=${Number(qr.driver?.lastKnownLat ?? 13.9301)},${Number(qr.driver?.lastKnownLng ?? 75.5681)}`,
       },
       vehicle: {
         registrationNumber: qr.vehicle?.registrationNumber || '',

@@ -318,6 +318,28 @@ export default function PoliceDashboard() {
                   {d.licenceExpired && <span className="text-red-700 font-bold ml-1">[EXPIRED]</span>}
                 </div>
                 <div className="text-xs text-slate-500">Night duty today: {d.nightDutyHoursToday || 0} hrs</div>
+                <div className="text-xs text-slate-600 flex flex-wrap items-center gap-2 pt-0.5">
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      d.isDemoLocation === false
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {d.isDemoLocation === false ? 'LIVE GPS' : 'DEMO GPS'}
+                  </span>
+                  <span className="font-mono text-[11px]">
+                    {Number(d.lastKnownLat ?? 13.9301).toFixed(4)}, {Number(d.lastKnownLng ?? 75.5681).toFixed(4)}
+                  </span>
+                  <a
+                    href={`https://www.google.com/maps?q=${Number(d.lastKnownLat ?? 13.9301)},${Number(d.lastKnownLng ?? 75.5681)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-blue-700 font-semibold underline"
+                  >
+                    Open Map
+                  </a>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={d.approvalStatus} />

@@ -17,6 +17,7 @@ const {
   upsertDriverProfile,
   getMyDriver,
   toggleAvailability,
+  updateDriverLocation,
   uploadDriverDocument,
   createVehicle,
   getMyVehicles,
@@ -36,6 +37,7 @@ const {
   getMyTrips,
   getAssignedTrips,
   getTripById,
+  getTripLocation,
   acceptTrip,
   rejectTrip,
   startTrip,
@@ -88,6 +90,7 @@ router.get('/public/highlights', getPublicHighlights);
 router.post('/drivers/profile', protect, authorize('DRIVER'), upsertDriverProfile);
 router.get('/drivers/me', protect, authorize('DRIVER'), getMyDriver);
 router.put('/drivers/availability', protect, authorize('DRIVER'), toggleAvailability);
+router.put('/drivers/location', protect, authorize('DRIVER'), updateDriverLocation);
 router.post('/drivers/documents', protect, authorize('DRIVER'), upload.single('file'), uploadDriverDocument);
 router.get('/drivers', protect, authorize('POLICE', 'ADMIN'), listDrivers);
 router.patch('/drivers/:id/status', protect, authorize('POLICE', 'ADMIN'), updateDriverStatus);
@@ -109,6 +112,7 @@ router.get('/bookings/my', protect, authorize('PASSENGER'), getMyBookings);
 router.get('/trips/my', protect, authorize('PASSENGER'), getMyTrips);
 router.get('/trips/assigned', protect, authorize('DRIVER'), getAssignedTrips);
 router.get('/trips/:id', protect, getTripById);
+router.get('/trips/:id/location', protect, getTripLocation);
 router.patch('/trips/:id/accept', protect, authorize('DRIVER', 'POLICE', 'ADMIN'), acceptTrip);
 router.patch('/trips/:id/reject', protect, authorize('DRIVER', 'POLICE', 'ADMIN'), rejectTrip);
 router.patch('/trips/:id/start', protect, authorize('DRIVER', 'POLICE', 'ADMIN'), startTrip);

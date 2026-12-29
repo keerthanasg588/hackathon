@@ -472,10 +472,49 @@ async function updatePermit(req, res, next) {
   }
 }
 
+async function updateDriverLocation(req, res, next) {
+  try {
+    const lat = Number(req.body.lat);
+    const lng = Number(req.body.lng);
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+      return res.status(400).json({ ok: false, message: 'Valid latitude (-90 to 90) is required.' });
+    }
+    if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+      return res.status(400).json({ ok: false, message: 'Valid longitude (-180 to 180) is required.' });
+    }
+
+    const driver = await Driver.findOne({ user: req.user._id });
+    if (!driver) {
+      return res.status(404).json({ ok: false, message: 'Driver profile not found.' });
+    }
+
+    const isDemo = Boolean(req.body.isDemoLocation);
+    driver.lastKnownLat = Number(lat.toFixed(6));
+    driver.lastKnownLng = Number(lng.toFixed(6));
+    driver.lastLocationUpdatedAt = new Date();
+    driver.isDemoLocation = isDemo;
+    await driver.save();
+
+    return res.json({
+      ok: true,
+      location: {
+        lat: driver.lastKnownLat,
+        lng: driver.lastKnownLng,
+        updatedAt: driver.lastLocationUpdatedAt,
+        isDemoLocation: driver.isDemoLocation,
+        mapsUrl: `https://www.google.com/maps?q=${driver.lastKnownLat},${driver.lastKnownLng}`,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   upsertDriverProfile,
   getMyDriver,
   toggleAvailability,
+  updateDriverLocation,
   uploadDriverDocument,
   createVehicle,
   getMyVehicles,

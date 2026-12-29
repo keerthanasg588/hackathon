@@ -557,6 +557,58 @@ async function triggerGpsAlert(req, res, next) {
   }
 }
 
+async function getTripLocation(req, res, next) {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ ok: false, message: 'Invalid trip ID.' });
+    }
+    const trip = await Trip.findById(req.params.id)
+      .populate({ path: 'driver', populate: { path: 'user', select: 'name' } })
+      .populate('vehicle', 'registrationNumber model');
+
+    if (!trip) return res.status(404).json({ ok: false, message: 'Trip not found.' });
+
+    const isPassengerOwner = String(trip.passenger) === String(req.user._id);
+    const isDriverOwner = String(trip.driver?.user?._id) === String(req.user._id);
+    const isPrivileged = ['POLICE', 'ADMIN'].includes(req.user.role);
+    if (!isPassengerOwner && !isDriverOwner && !isPrivileged) {
+      return res.status(403).json({ ok: false, message: 'Not authorized to view this trip GPS location.' });
+    }
+
+    const dLat = Number(trip.driver?.lastKnownLat ?? 13.9301);
+    const dLng = Number(trip.driver?.lastKnownLng ?? 75.5681);
+    const isDemo = trip.driver?.isDemoLocation !== false;
+
+    return res.json({
+      ok: true,
+      tripCode: trip.tripCode,
+      status: trip.status,
+      driver: {
+        name: trip.driver?.user?.name || 'Driver',
+        driverCode: trip.driver?.driverCode || '',
+        vehicleNumber: trip.vehicle?.registrationNumber || '',
+        lat: dLat,
+        lng: dLng,
+        isDemoLocation: isDemo,
+        label: isDemo ? 'DEMO GPS DATA (Simulated)' : 'LIVE GPS',
+        updatedAt: trip.driver?.lastLocationUpdatedAt || trip.updatedAt,
+        mapsUrl: `https://www.google.com/maps?q=${dLat},${dLng}`,
+      },
+      pickup: {
+        ...trip.pickup.toObject?.() || trip.pickup,
+        mapsUrl: `https://www.google.com/maps?q=${trip.pickup?.lat},${trip.pickup?.lng}`,
+      },
+      destination: {
+        ...trip.destination.toObject?.() || trip.destination,
+        mapsUrl: `https://www.google.com/maps?q=${trip.destination?.lat},${trip.destination?.lng}`,
+      },
+      routeMapsUrl: `https://www.google.com/maps/dir/?api=1&origin=${trip.pickup?.lat},${trip.pickup?.lng}&destination=${trip.destination?.lat},${trip.destination?.lng}&travelmode=driving`,
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 module.exports = {
   createBookingForPassenger,
   estimateBooking,
@@ -565,6 +617,7 @@ module.exports = {
   getMyTrips,
   getAssignedTrips,
   getTripById,
+  getTripLocation,
   acceptTrip: (req, res, next) => handleTransition(req, res, next, 'ACCEPTED', 'DRIVER'),
   rejectTrip: (req, res, next) => handleTransition(req, res, next, 'CANCELLED', 'DRIVER'),
   startTrip: (req, res, next) => handleTransition(req, res, next, 'STARTED', 'DRIVER'),

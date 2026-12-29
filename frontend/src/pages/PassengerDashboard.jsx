@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   X,
   Upload,
+  ExternalLink,
+  RefreshCw,
 } from 'lucide-react';
 import api from '../services/api.js';
 import StatusBadge from '../components/StatusBadge.jsx';
@@ -41,6 +43,8 @@ export default function PassengerDashboard() {
   const [qrBaseUrl, setQrBaseUrl] = useState('http://localhost:5173');
   const [qrHint, setQrHint] = useState('');
   const [receiptModal, setReceiptModal] = useState(null);
+  const [gpsModal, setGpsModal] = useState(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
   const [ratingTrip, setRatingTrip] = useState(null);
   const [ratingScore, setRatingScore] = useState(5);
   const [ratingComment, setRatingComment] = useState('');
@@ -169,6 +173,18 @@ export default function PassengerDashboard() {
       setReceiptModal(data.receipt);
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Receipt unavailable.' });
+    }
+  }
+
+  async function openGpsModal(tripId) {
+    setGpsLoading(true);
+    try {
+      const { data } = await api.get(`/trips/${tripId}/location`);
+      setGpsModal({ tripId, ...data });
+    } catch (err) {
+      setNotice({ type: 'error', text: err.response?.data?.message || 'Unable to load GPS location.' });
+    } finally {
+      setGpsLoading(false);
     }
   }
 
@@ -308,6 +324,21 @@ export default function PassengerDashboard() {
                     <option key={p.label} value={p.label}>{p.label}</option>
                   ))}
                 </select>
+                {pickupCoords && (
+                  <div className="mt-1.5 flex items-center justify-between text-[11px] bg-blue-50 border border-blue-200 text-blue-900 rounded-lg px-2.5 py-1.5">
+                    <span className="font-mono">
+                      GPS: {pickupCoords.lat.toFixed(5)}, {pickupCoords.lng.toFixed(5)}
+                    </span>
+                    <a
+                      href={`https://www.google.com/maps?q=${pickupCoords.lat},${pickupCoords.lng}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold underline"
+                    >
+                      <ExternalLink className="w-3 h-3" /> Map
+                    </a>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -575,6 +606,13 @@ export default function PassengerDashboard() {
                       </Link>
                     </>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => openGpsModal(t._id)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white px-3 py-1.5 rounded-lg"
+                  >
+                    <Navigation className="w-3.5 h-3.5" /> GPS Location
+                  </button>
                   {t.status === 'COMPLETED' && (
                     <button
                       type="button"
@@ -802,6 +840,79 @@ export default function PassengerDashboard() {
                 <div>Completed: {new Date(receiptModal.completedAt).toLocaleString()}</div>
               </div>
             </dl>
+          </div>
+        </div>
+      )}
+
+      {/* Live GPS Location Modal */}
+      {gpsModal && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4">
+            <div className="flex justify-between items-center border-b pb-3">
+              <div>
+                <h3 className="font-extrabold text-lg flex items-center gap-1.5">
+                  <Navigation className="w-5 h-5 text-blue-700" />
+                  GPS Location
+                </h3>
+                <p className="text-xs font-mono text-slate-500">{gpsModal.tripCode}</p>
+              </div>
+              <button type="button" onClick={() => setGpsModal(null)}><X className="w-5 h-5" /></button>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-900">
+                  {gpsModal.driver.name} ({gpsModal.driver.vehicleNumber})
+                </span>
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    gpsModal.driver.isDemoLocation
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
+                  {gpsModal.driver.label}
+                </span>
+              </div>
+              <div className="font-mono text-xs text-slate-700">
+                Lat: {Number(gpsModal.driver.lat).toFixed(5)} • Lng: {Number(gpsModal.driver.lng).toFixed(5)}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Last updated: {new Date(gpsModal.driver.updatedAt).toLocaleString()}
+              </div>
+              <a
+                href={gpsModal.driver.mapsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold bg-blue-700 text-white px-3.5 py-2 rounded-lg"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Open Driver Pin in Google Maps
+              </a>
+            </div>
+
+            <div className="text-xs space-y-1.5 bg-slate-50 border rounded-xl p-3">
+              <div><strong>Pickup:</strong> {gpsModal.pickup.label} ({Number(gpsModal.pickup.lat).toFixed(4)}, {Number(gpsModal.pickup.lng).toFixed(4)})</div>
+              <div><strong>Destination:</strong> {gpsModal.destination.label} ({Number(gpsModal.destination.lat).toFixed(4)}, {Number(gpsModal.destination.lng).toFixed(4)})</div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={gpsModal.routeMapsUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 text-xs font-semibold bg-emerald-700 text-white px-3 py-2.5 rounded-xl"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Open Full Route Map
+              </a>
+              <button
+                type="button"
+                disabled={gpsLoading}
+                onClick={() => openGpsModal(gpsModal.tripId)}
+                className="inline-flex items-center gap-1 text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-900 px-3 py-2.5 rounded-xl"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${gpsLoading ? 'animate-spin' : ''}`} /> Refresh
+              </button>
+            </div>
           </div>
         </div>
       )}

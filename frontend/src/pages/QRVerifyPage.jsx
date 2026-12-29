@@ -17,6 +17,7 @@ import {
   Clock,
   IndianRupee,
   MapPin,
+  ExternalLink,
   Loader2,
   PhoneCall,
 } from 'lucide-react';
@@ -350,6 +351,25 @@ export default function QRVerifyPage() {
                         <div className="font-bold text-slate-900 truncate">{result.driver.name}</div>
                         <div className="text-xs font-mono text-slate-600">{result.driver.driverId}</div>
                         <StatusBadge status={result.driver.verificationStatus} />
+                        {result.driver.mapsUrl && (
+                          <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                            <span
+                              className={`font-bold px-1.5 py-0.5 rounded ${
+                                result.driver.isDemoLocation ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              {result.driver.isDemoLocation ? 'DEMO GPS' : 'LIVE GPS'}
+                            </span>
+                            <a
+                              href={result.driver.mapsUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-blue-700 font-semibold underline"
+                            >
+                              <ExternalLink className="w-3 h-3" /> Map
+                            </a>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -10,6 +10,8 @@ import {
   Play,
   Flag,
   XCircle,
+  Navigation,
+  ExternalLink,
 } from 'lucide-react';
 import api from '../services/api.js';
 import StatusBadge from '../components/StatusBadge.jsx';
@@ -38,6 +40,9 @@ export default function DriverDashboard() {
   const [vehDocType, setVehDocType] = useState('RC');
   const [vehDocId, setVehDocId] = useState('');
   const [vehDocFile, setVehDocFile] = useState(null);
+  const [gpsTracking, setGpsTracking] = useState(false);
+  const watchIdRef = useRef(null);
+  const lastSentRef = useRef(0);
 
   async function loadAll() {
     try {
@@ -67,7 +72,84 @@ export default function DriverDashboard() {
 
   useEffect(() => {
     loadAll();
+    return () => {
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+    };
   }, []);
+
+  async function pushLocation(lat, lng, isDemoLocation = false) {
+    try {
+      const { data } = await api.put('/drivers/location', { lat, lng, isDemoLocation });
+      setDriver((prev) =>
+        prev
+          ? {
+              ...prev,
+              lastKnownLat: data.location.lat,
+              lastKnownLng: data.location.lng,
+              lastLocationUpdatedAt: data.location.updatedAt,
+              isDemoLocation: data.location.isDemoLocation,
+            }
+          : prev
+      );
+      setNotice({
+        type: 'ok',
+        text: isDemoLocation
+          ? `Demo GPS location saved (${data.location.lat.toFixed(4)}, ${data.location.lng.toFixed(4)}).`
+          : `Live GPS location updated (${data.location.lat.toFixed(4)}, ${data.location.lng.toFixed(4)}).`,
+      });
+    } catch (err) {
+      setNotice({ type: 'error', text: err.response?.data?.message || 'Failed to update GPS location.' });
+    }
+  }
+
+  function shareLiveGpsOnce() {
+    if (!navigator.geolocation) {
+      setNotice({ type: 'error', text: 'Geolocation is not supported by this browser.' });
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => pushLocation(pos.coords.latitude, pos.coords.longitude, false),
+      () =>
+        setNotice({
+          type: 'error',
+          text: 'GPS permission denied or unavailable. Enable location access in your browser.',
+        }),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  function toggleLiveTracking() {
+    if (gpsTracking) {
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+      setGpsTracking(false);
+      setNotice({ type: 'ok', text: 'Live GPS tracking stopped.' });
+      return;
+    }
+    if (!navigator.geolocation) {
+      setNotice({ type: 'error', text: 'Geolocation is not supported by this browser.' });
+      return;
+    }
+    setGpsTracking(true);
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        const now = Date.now();
+        if (now - lastSentRef.current >= 8000) {
+          lastSentRef.current = now;
+          pushLocation(pos.coords.latitude, pos.coords.longitude, false);
+        }
+      },
+      () => {
+        setGpsTracking(false);
+        setNotice({ type: 'error', text: 'Could not read live GPS. Permission denied or unavailable.' });
+      },
+      { enableHighAccuracy: true }
+    );
+  }
 
   async function saveProfile(e) {
     e.preventDefault();
@@ -250,6 +332,67 @@ export default function DriverDashboard() {
                 </div>
               ))
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Live GPS Location Sharing Card */}
+      {driver && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-bold text-base flex items-center gap-1.5 text-slate-900">
+                <Navigation className="w-4 h-4 text-blue-700" />
+                GPS Location Sharing
+              </h2>
+              <span
+                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                  driver.isDemoLocation === false
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-100 text-amber-800 border-amber-200'
+                }`}
+              >
+                {driver.isDemoLocation === false ? 'LIVE GPS' : 'DEMO GPS DATA'}
+              </span>
+            </div>
+            <div className="text-xs font-mono text-slate-700">
+              Lat: {Number(driver.lastKnownLat ?? 13.9301).toFixed(5)} • Lng:{' '}
+              {Number(driver.lastKnownLng ?? 75.5681).toFixed(5)}
+              {driver.lastLocationUpdatedAt && (
+                <span className="font-sans text-slate-500 ml-2">
+                  Updated: {new Date(driver.lastLocationUpdatedAt).toLocaleString()}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={shareLiveGpsOnce}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white px-3.5 py-2 rounded-xl"
+            >
+              <Navigation className="w-3.5 h-3.5" /> Share My Live GPS
+            </button>
+            <button
+              type="button"
+              onClick={toggleLiveTracking}
+              className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl ${
+                gpsTracking
+                  ? 'bg-red-600 hover:bg-red-700 text-white'
+                  : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+              }`}
+            >
+              {gpsTracking ? 'Stop Live Tracking' : 'Start Live Tracking'}
+            </button>
+            <a
+              href={`https://www.google.com/maps?q=${Number(driver.lastKnownLat ?? 13.9301)},${Number(driver.lastKnownLng ?? 75.5681)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 border text-slate-800 px-3 py-2 rounded-xl"
+            >
+              <ExternalLink className="w-3.5 h-3.5" /> Open Map
+            </a>
           </div>
         </div>
       )}
