@@ -114,7 +114,6 @@ export default function QRVerifyPage() {
   }
 
   const baseApi = getBackendOrigin();
-  const demoVerifyUrl = `${qrConfig.publicBaseUrl}/verify/SVMG-QR-DEMO2026VERIFIED`;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -139,96 +138,64 @@ export default function QRVerifyPage() {
         </a>
       </div>
 
-      {/* Scanner & Manual Input + Mobile-Scannable Demo QR */}
-      <div className="grid lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              verifyToken(tokenInput);
-            }}
-            className="flex flex-col sm:flex-row gap-3"
-          >
-            <input
-              type="text"
-              value={tokenInput}
-              onChange={(e) => setTokenInput(e.target.value)}
-              placeholder="Paste QR link or token (e.g. SVMG-QR-DEMO2026VERIFIED)"
-              className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-mono focus:ring-2 focus:ring-yellow-400 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={loading}
-              className="inline-flex items-center justify-center gap-2 bg-slate-950 hover:bg-slate-800 text-white font-semibold px-5 py-2.5 rounded-xl transition"
-            >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-              Verify
-            </button>
-          </form>
-
-          <div className="flex flex-wrap gap-2 items-center">
-            {!scanning ? (
-              <button
-                type="button"
-                onClick={startCamera}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white px-3.5 py-2 rounded-lg"
-              >
-                <Camera className="w-4 h-4" /> Scan with Camera
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={stopCamera}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white px-3.5 py-2 rounded-lg"
-              >
-                <CameraOff className="w-4 h-4" /> Stop Camera
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => verifyToken('SVMG-QR-DEMO2026VERIFIED')}
-              className="text-xs font-semibold bg-yellow-100 hover:bg-yellow-200 border border-yellow-400 text-slate-900 px-3 py-2 rounded-lg"
-            >
-              Try Verified Demo QR
-            </button>
-            <button
-              type="button"
-              onClick={() => verifyToken('SVMG-QR-FAKE00000000')}
-              className="text-xs font-semibold bg-red-50 hover:bg-red-100 border border-red-300 text-red-700 px-3 py-2 rounded-lg"
-            >
-              Test Invalid QR
-            </button>
-          </div>
-
-          {cameraError && (
-            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 p-2.5 rounded-lg">
-              {cameraError}
-            </p>
-          )}
-          <div
-            id="qr-reader-region"
-            className={scanning ? 'w-full max-w-sm mx-auto rounded-xl overflow-hidden border border-slate-300' : 'hidden'}
+      {/* Scanner & Manual Input (clean — no sample/demo QR shown by default) */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            verifyToken(tokenInput);
+          }}
+          className="flex flex-col sm:flex-row gap-3"
+        >
+          <input
+            type="text"
+            value={tokenInput}
+            onChange={(e) => setTokenInput(e.target.value)}
+            placeholder="Scan an auto QR or paste verification link / token"
+            className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-mono focus:ring-2 focus:ring-yellow-400 focus:outline-none"
           />
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-2 bg-slate-950 hover:bg-slate-800 text-white font-semibold px-5 py-2.5 rounded-xl transition"
+          >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+            Verify
+          </button>
+        </form>
+
+        <div className="flex flex-wrap gap-2 items-center">
+          {!scanning ? (
+            <button
+              type="button"
+              onClick={startCamera}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white px-3.5 py-2 rounded-lg"
+            >
+              <Camera className="w-4 h-4" /> Scan with Camera
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={stopCamera}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white px-3.5 py-2 rounded-lg"
+            >
+              <CameraOff className="w-4 h-4" /> Stop Camera
+            </button>
+          )}
+          <span className="text-xs text-slate-500">
+            Trip QR codes are generated automatically after booking (open <strong>Show QR Code</strong> on your trip).
+          </span>
         </div>
 
-        {/* Phone-Camera Scannable Demo QR */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col items-center text-center space-y-2">
-          <div className="text-xs font-black uppercase tracking-wider text-slate-600">
-            Scan With Phone Camera
-          </div>
-          <div className="p-2.5 bg-slate-50 rounded-xl border">
-            <QRCodeCanvas value={demoVerifyUrl} size={136} />
-          </div>
-          <a
-            href={demoVerifyUrl}
-            className="text-[11px] font-mono text-emerald-700 underline break-all"
-          >
-            {demoVerifyUrl}
-          </a>
-          <p className="text-[10px] text-slate-500">
-            {qrConfig.hint || 'Connect phone to same Wi-Fi to open ride details directly.'}
+        {cameraError && (
+          <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 p-2.5 rounded-lg">
+            {cameraError}
           </p>
-        </div>
+        )}
+        <div
+          id="qr-reader-region"
+          className={scanning ? 'w-full max-w-sm mx-auto rounded-xl overflow-hidden border border-slate-300' : 'hidden'}
+        />
       </div>
 
       {/* Verification Result */}
@@ -416,6 +383,24 @@ export default function QRVerifyPage() {
                         : 'N/A'}
                     </div>
                     <StatusBadge status={result.permit.status} />
+                  </div>
+                </div>
+              )}
+
+              {/* Show scannable QR ONLY when a real trip verification result is active */}
+              {result.token && (
+                <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col sm:flex-row items-center gap-4">
+                  <div className="p-2 bg-slate-50 rounded-xl border shrink-0">
+                    <QRCodeCanvas value={`${qrConfig.publicBaseUrl}/verify/${result.token}`} size={108} />
+                  </div>
+                  <div className="text-xs space-y-1 text-center sm:text-left">
+                    <div className="font-bold text-slate-900">Shareable Trip Verification QR</div>
+                    <div className="font-mono text-emerald-700 break-all">
+                      {`${qrConfig.publicBaseUrl}/verify/${result.token}`}
+                    </div>
+                    <div className="text-slate-500">
+                      {qrConfig.hint || 'Scan with any phone camera to open these ride details.'}
+                    </div>
                   </div>
                 </div>
               )}

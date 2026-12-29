@@ -152,10 +152,6 @@ export default function HomePage() {
               <span>{error}</span>
             </div>
           )}
-
-          <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400">
-            Demo QR token ready: <span className="font-mono text-yellow-300">SVMG-QR-DEMO2026VERIFIED</span>
-          </div>
         </div>
       </section>
 
