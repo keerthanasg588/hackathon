@@ -44,7 +44,7 @@ app.get('/api/health', (req, res) => {
 
   res.status(200).json({
     ok: true,
-    service: 'Shivamogga Smart Auto-Rickshaw API',
+    service: 'Auto_Booking API',
     database: getDBStatus(),
     mapMode: mapsConfigured ? 'GOOGLE_MAPS' : 'DEMO_MAP_MODE',
     timestamp: new Date().toISOString(),
@@ -58,7 +58,7 @@ app.use('/api', apiRoutes);
 // Root route
 app.get('/', (req, res) => {
   res.json({
-    message: 'Shivamogga Smart Auto-Rickshaw REST API is running.',
+    message: 'Auto_Booking REST API is running.',
     health: '/api/health',
   });
 });

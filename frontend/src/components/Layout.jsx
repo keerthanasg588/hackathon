@@ -46,10 +46,10 @@ export default function Layout({ children }) {
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <Link to="/" className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-yellow-400 text-slate-950 flex items-center justify-center font-black">
-              SA
+              AB
             </div>
             <div>
-              <div className="font-bold text-base leading-tight">Shivamogga Smart Auto</div>
+              <div className="font-bold text-base leading-tight">Auto_Booking</div>
               <div className="text-[11px] text-yellow-300 tracking-wider">SCAN • VERIFY • TRAVEL</div>
             </div>
           </Link>
@@ -99,7 +99,7 @@ export default function Layout({ children }) {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6">{children}</main>
 
       <footer className="border-t border-slate-200 bg-white py-4 px-4 text-center text-xs text-slate-500">
-        Shivamogga Smart Auto-Rickshaw Management • Demo Map Mode • Demo / Simulated Payment • Prototype for Hackathon Demo
+        Auto_Booking • Demo Map Mode • Demo / Simulated Payment • Prototype for Hackathon Demo
       </footer>
     </div>
   );

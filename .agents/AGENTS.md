@@ -1,4 +1,4 @@
-# Project Rules — Shivamogga Smart Auto-Rickshaw Management
+# Project Rules — Auto_Booking
 
 ## Core Rules
 - Plain JavaScript only (no TypeScript unless explicitly approved).

@@ -1,4 +1,4 @@
-# Shivamogga Smart Auto-Rickshaw Management
+# Auto_Booking
 
 > **"Know who is driving you. Know what you will pay. Know that the auto is authorized."**
 
