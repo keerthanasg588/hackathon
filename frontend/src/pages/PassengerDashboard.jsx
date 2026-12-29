@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api.js';
 import StatusBadge from '../components/StatusBadge.jsx';
+import RouteMap from '../components/RouteMap.jsx';
 
 export default function PassengerDashboard() {
   const [tab, setTab] = useState('book'); // book | calculator | trips | complaints
@@ -34,6 +35,8 @@ export default function PassengerDashboard() {
   const [pickupCoords, setPickupCoords] = useState(null);
   const [gpsInfo, setGpsInfo] = useState(null);
   const [gpsCapturing, setGpsCapturing] = useState(false);
+  const [gpsError, setGpsError] = useState('');
+  const [gpsPermission, setGpsPermission] = useState('prompt'); // prompt | granted | denied | unsupported
   const [destCoords, setDestCoords] = useState(null);
   const [destQuery, setDestQuery] = useState('');
   const [destResults, setDestResults] = useState([]);
@@ -85,6 +88,19 @@ export default function PassengerDashboard() {
 
   useEffect(() => {
     loadBase();
+    if (!navigator.geolocation) {
+      setGpsPermission('unsupported');
+      return;
+    }
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((res) => {
+          setGpsPermission(res.state);
+          res.onchange = () => setGpsPermission(res.state);
+        })
+        .catch(() => {});
+    }
   }, []);
 
   async function refreshGpsDistance(coords, destTarget) {
@@ -102,15 +118,25 @@ export default function PassengerDashboard() {
     }
   }
 
-  function useCurrentGPS() {
+  function useCurrentGPS(forceRefresh = false) {
     if (!navigator.geolocation) {
-      setNotice({ type: 'error', text: 'GPS is not supported in this browser. Pick a landmark manually.' });
+      setGpsPermission('unsupported');
+      setGpsError('Geolocation is not supported in this browser. Please select or type a pickup location manually.');
+      return;
+    }
+    // Avoid repeatedly requesting permission if already denied — show instructions + Retry button
+    if (gpsPermission === 'denied' && !forceRefresh) {
+      setGpsError(
+        'Location permission is currently blocked. In Windows: Settings → Privacy & security → Location → turn ON Location services & Let desktop apps access your location. In Chrome/Edge: click the lock/info icon next to localhost:5173 → Location → Allow, then click Retry GPS.'
+      );
       return;
     }
     setGpsCapturing(true);
+    setGpsError('');
     setEstimate(null);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        setGpsPermission('granted');
         const coords = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
@@ -125,7 +151,7 @@ export default function PassengerDashboard() {
         if (info?.insideShivamogga) {
           setNotice({
             type: 'ok',
-            text: `GPS captured (${label}) — ${info.destinationDistance?.estimatedRoadKm ?? 'calculating'} km estimated road distance to ${destCoords?.label || destination}.`,
+            text: `GPS captured (${label}). Fetching actual OpenStreetMap road distance to ${destCoords?.label || destination}...`,
           });
           if (!info.destinationDistance?.exceedsAutoLimit) {
             await handleEstimate(nextPickup, destCoords || destination);
@@ -133,30 +159,28 @@ export default function PassengerDashboard() {
         } else {
           setNotice({
             type: 'error',
-            text: `Your device GPS (${label}) is ${info?.distanceFromShivamoggaKm ?? '?'} km away from Shivamogga. Pick a nearby destination within ${info?.maxAutoTripKm ?? 60} km or switch Pickup to Shivamogga City Bus Stand to avoid an inter-city fare.`,
+            text: `Your device GPS (${label}) is ${info?.distanceFromShivamoggaKm ?? '?'} km away from Shivamogga. Pick a nearby destination within ${info?.maxAutoTripKm ?? 60} km or switch Pickup to a Shivamogga landmark.`,
           });
         }
       },
       (err) => {
         setGpsCapturing(false);
         if (err?.code === 1) {
-          setNotice({
-            type: 'error',
-            text: 'Location permission denied. In Windows: Settings → Privacy & security → Location → turn ON Location services & Let desktop apps access your location. In your browser: click the lock/info icon next to localhost:5173 → Allow Location, then click Use GPS again.',
-          });
+          setGpsPermission('denied');
+          setGpsError(
+            'Location permission denied. 1) Windows: Win + I → Privacy & security → Location → turn ON Location services & Let desktop apps access your location. 2) Browser (Chrome/Edge): click the lock/info icon beside http://localhost:5173 → set Location to Allow → click Retry GPS.'
+          );
         } else if (err?.code === 2) {
-          setNotice({
-            type: 'error',
-            text: 'GPS position unavailable. Make sure Windows Location Services is turned ON, or pick a Shivamogga landmark manually.',
-          });
+          setGpsError(
+            'GPS position is unavailable. Check that Windows Location Services and Wi-Fi are turned ON, then click Retry GPS.'
+          );
+        } else if (err?.code === 3) {
+          setGpsError('Location request timed out. Please check your connection and click Retry GPS.');
         } else {
-          setNotice({
-            type: 'error',
-            text: 'Location request timed out. Please click Use GPS again or select a Shivamogga pickup landmark manually.',
-          });
+          setGpsError('Could not fetch GPS location due to a network or device error. Click Retry GPS or enter Pickup manually.');
         }
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: gpsPermission === 'granted' ? 60000 : 0 }
     );
   }
 
@@ -485,6 +509,31 @@ export default function PassengerDashboard() {
                 )}
               </div>
 
+              {gpsError && (
+                <div className="bg-red-50 border border-red-200 text-red-800 rounded-xl p-3 text-xs space-y-2">
+                  <div>{gpsError}</div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => useCurrentGPS(true)}
+                      className="inline-flex items-center gap-1 bg-red-700 hover:bg-red-800 text-white font-semibold px-3 py-1.5 rounded-lg"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" /> Retry GPS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGpsError('');
+                        switchPickupToShivamogga('Shivamogga City Bus Stand');
+                      }}
+                      className="bg-white border border-red-300 text-red-800 font-semibold px-3 py-1.5 rounded-lg"
+                    >
+                      Enter Pickup Manually
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Destination</label>
                 <select
@@ -610,36 +659,31 @@ export default function PassengerDashboard() {
             ) : (
               <div className="space-y-4">
                 <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs">
-                  <strong>{estimate.mapMode}:</strong> {estimate.routeNote}
+                  <strong>{estimate.isRealGps ? 'LIVE GPS + OpenStreetMap' : 'DEMO MAP MODE + OpenStreetMap'}:</strong>{' '}
+                  {estimate.routeNote}
                 </div>
 
-                {/* Simple visual route preview */}
-                <div className="bg-slate-900 text-white rounded-xl p-4 space-y-2 text-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-                    <span className="font-medium">{estimate.pickup.label}</span>
-                  </div>
-                  <div className="border-l-2 border-dashed border-yellow-400 ml-1 pl-4 py-1 text-xs text-yellow-300">
-                    {estimate.distanceKm} km road distance • ~{estimate.etaMinutes} min ETA
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-red-400" />
-                    <span className="font-medium">{estimate.destination.label}</span>
-                  </div>
-                </div>
+                <RouteMap
+                  pickup={estimate.pickup}
+                  destination={estimate.destination}
+                  coordinates={estimate.coordinates || []}
+                  isRealGps={Boolean(estimate.isRealGps)}
+                  distanceKm={estimate.distanceKm}
+                  etaMinutes={estimate.etaMinutes}
+                />
 
                 <dl className="space-y-2 text-sm border-t border-slate-100 pt-3">
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs font-mono text-slate-700 space-y-1">
                     <div className="font-sans font-bold text-slate-900">How this fare is calculated (ESTIMATED):</div>
                     <div>{estimate.formula}</div>
-                    <div>Govt Commission ({estimate.commissionPercent ?? 3}%): {estimate.commissionFormula}</div>
+                    <div>Govt Commission ({estimate.commissionPercent ?? 3}% deducted from driver): {estimate.commissionFormula}</div>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-slate-600">Base Fare (Approved)</dt>
                     <dd className="font-semibold">₹{Number(estimate.baseFare || 0).toFixed(2)}</dd>
                   </div>
                   <div className="flex justify-between">
-                    <dt className="text-slate-600">Distance Charge ({estimate.distanceKm} km × ₹{Number(estimate.ratePerKm).toFixed(2)}/km)</dt>
+                    <dt className="text-slate-600">Actual Road Distance Charge ({Number(estimate.distanceKm).toFixed(2)} km × ₹{Number(estimate.ratePerKm).toFixed(2)}/km)</dt>
                     <dd className="font-semibold">₹{Number(estimate.distanceCharge || 0).toFixed(2)}</dd>
                   </div>
                   <div className="flex justify-between">
@@ -647,19 +691,19 @@ export default function PassengerDashboard() {
                     <dd className="font-semibold">₹{Number(estimate.waitingCharges || 0).toFixed(2)}</dd>
                   </div>
                   <div className="flex justify-between border-t pt-2">
-                    <dt className="text-slate-700 font-semibold">Estimated Ride Fare</dt>
+                    <dt className="text-slate-700 font-semibold">Total Ride Fare</dt>
                     <dd className="font-bold">₹{Number(estimate.estimatedFare).toFixed(2)}</dd>
                   </div>
-                  <div className="flex justify-between text-xs text-slate-600">
-                    <dt>Government Commission ({estimate.commissionPercent ?? 3}% included)</dt>
-                    <dd className="font-semibold">₹{Number(estimate.estimatedCommission).toFixed(2)}</dd>
+                  <div className="flex justify-between text-xs text-amber-800">
+                    <dt>Government Commission ({estimate.commissionPercent ?? 3}% deducted from driver, NOT added)</dt>
+                    <dd className="font-semibold">− ₹{Number(estimate.estimatedCommission).toFixed(2)}</dd>
                   </div>
                   <div className="flex justify-between text-xs text-emerald-700">
-                    <dt>Driver Net Earnings (after 3% deduction)</dt>
+                    <dt>Driver&apos;s Net Earnings</dt>
                     <dd className="font-semibold">₹{Number(estimate.estimatedDriverNet).toFixed(2)}</dd>
                   </div>
                   <div className="flex justify-between text-lg font-extrabold border-t pt-2">
-                    <dt className="flex items-center gap-1"><IndianRupee className="w-4 h-4" /> Final Payable (Est.)</dt>
+                    <dt className="flex items-center gap-1"><IndianRupee className="w-4 h-4" /> Final Payable Amount</dt>
                     <dd className="text-slate-950">₹{Number(estimate.estimatedFare).toFixed(2)}</dd>
                   </div>
                 </dl>

@@ -17,19 +17,6 @@ const SHIVAMOGGA_CENTER = { label: 'Shivamogga City Bus Stand', lat: 13.9301, ln
 const MAX_AUTO_TRIP_KM = 60;
 const SHIVAMOGGA_SERVICE_RADIUS_KM = 50;
 
-// Curated demo road distances for flagship hackathon demo pairs (clearly labelled DEMO MAP MODE)
-const DEMO_PAIR_DISTANCES = {
-  'shivamogga city bus stand|kuvempu university': { distanceKm: 28.4, etaMinutes: 46 },
-  'shivamogga city bus stand|shivamogga railway station': { distanceKm: 2.1, etaMinutes: 8 },
-  'shivamogga city bus stand|sahyadri science college': { distanceKm: 4.3, etaMinutes: 14 },
-  'shivamogga city bus stand|mcgann district hospital': { distanceKm: 2.4, etaMinutes: 9 },
-  'shivamogga city bus stand|vinoba nagar': { distanceKm: 3.8, etaMinutes: 12 },
-  'shivamogga city bus stand|bh road / jnnce college': { distanceKm: 6.4, etaMinutes: 18 },
-  'shivamogga city bus stand|shivamogga airport (rashtrakavi kuvempu)': { distanceKm: 13.6, etaMinutes: 26 },
-  'shivamogga railway station|kuvempu university': { distanceKm: 29.2, etaMinutes: 48 },
-  'gopi circle|durgigudi': { distanceKm: 1.5, etaMinutes: 6 },
-};
-
 const STOP_WORDS = new Set(['shivamogga', 'city', 'road', 'stand', 'circle', 'main', 'the', 'to', 'from']);
 
 function haversineKm(lat1, lng1, lat2, lng2) {
@@ -88,15 +75,69 @@ function findKnownPlace(label) {
 function resolvePlace(input) {
   if (typeof input === 'string') {
     const matched = findKnownPlace(input);
-    if (matched) return { ...matched, isGps: false };
-    return { label: input.trim(), lat: 13.9301, lng: 75.5681, isGps: false };
+    if (matched) return { ...matched, isGps: false, matched: true };
+    return { label: input.trim(), lat: null, lng: null, isGps: false, matched: false };
   }
   const hasExplicitCoords = Number.isFinite(Number(input?.lat)) && Number.isFinite(Number(input?.lng));
-  const label = (input?.label || (hasExplicitCoords ? 'GPS Location' : 'Custom Location')).trim();
-  const matched = hasExplicitCoords ? null : findKnownPlace(label);
-  const lat = hasExplicitCoords ? Number(input.lat) : matched?.lat ?? 13.9301;
-  const lng = hasExplicitCoords ? Number(input.lng) : matched?.lng ?? 75.5681;
-  return { label, lat, lng, isGps: Boolean(input?.isGps || hasExplicitCoords) };
+  const label = (input?.label || (hasExplicitCoords ? 'GPS Location' : '')).trim();
+  const known = hasExplicitCoords ? null : findKnownPlace(label);
+  const lat = hasExplicitCoords ? Number(input.lat) : known?.lat ?? null;
+  const lng = hasExplicitCoords ? Number(input.lng) : known?.lng ?? null;
+  return { label, lat, lng, isGps: Boolean(input?.isGps || hasExplicitCoords), matched: Boolean(hasExplicitCoords || known) };
+}
+
+async function geocodeAddress(query) {
+  const q = String(query || '').trim();
+  if (!q || typeof fetch !== 'function') return null;
+  try {
+    const viewbox = `${SHIVAMOGGA_CENTER.lng - 0.5},${SHIVAMOGGA_CENTER.lat + 0.5},${SHIVAMOGGA_CENTER.lng + 0.5},${SHIVAMOGGA_CENTER.lat - 0.5}`;
+    let url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&viewbox=${encodeURIComponent(viewbox)}&bounded=1&limit=1`;
+    let res = await fetch(url, {
+      headers: { 'User-Agent': 'Auto_Booking_Shivamogga/1.0' },
+      signal: AbortSignal.timeout(4000),
+    });
+    let list = res.ok ? await res.json() : [];
+    if (!Array.isArray(list) || list.length === 0) {
+      url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&q=${encodeURIComponent(q)}&limit=1`;
+      res = await fetch(url, {
+        headers: { 'User-Agent': 'Auto_Booking_Shivamogga/1.0' },
+        signal: AbortSignal.timeout(4000),
+      });
+      list = res.ok ? await res.json() : [];
+    }
+    const first = Array.isArray(list) ? list[0] : null;
+    if (!first) return null;
+    return {
+      label: first.display_name.split(',').slice(0, 3).join(',').trim() || q,
+      lat: Number(first.lat),
+      lng: Number(first.lon),
+      isGps: false,
+      matched: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function ensureResolvedPlace(input, fieldName) {
+  const place = resolvePlace(input);
+  if (!place.label) {
+    const err = new Error(`${fieldName} is required.`);
+    err.statusCode = 400;
+    throw err;
+  }
+  if (place.lat === null || place.lng === null) {
+    const geocoded = await geocodeAddress(place.label);
+    if (!geocoded) {
+      const err = new Error(
+        `Could not locate ${fieldName} "${place.label}" on OpenStreetMap. Please choose a landmark or enter a more specific address.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    return geocoded;
+  }
+  return place;
 }
 
 async function reverseGeocodeGps(lat, lng) {
@@ -105,7 +146,7 @@ async function reverseGeocodeGps(lat, lng) {
     const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'Auto_Booking_Shivamogga/1.0' },
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -139,21 +180,19 @@ async function searchPlacesNear(query, lat = null, lng = null) {
   try {
     const centerLat = Number.isFinite(Number(lat)) ? Number(lat) : SHIVAMOGGA_CENTER.lat;
     const centerLng = Number.isFinite(Number(lng)) ? Number(lng) : SHIVAMOGGA_CENTER.lng;
-    // Viewbox +/- 0.45 deg (~50 km) biased around active GPS or Shivamogga
     const viewbox = `${centerLng - 0.45},${centerLat + 0.45},${centerLng + 0.45},${centerLat - 0.45}`;
     const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&viewbox=${encodeURIComponent(viewbox)}&bounded=1&limit=6`;
     let res = await fetch(url, {
       headers: { 'User-Agent': 'Auto_Booking_Shivamogga/1.0' },
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(4000),
     });
     let list = res.ok ? await res.json() : [];
 
-    // Fallback to India-wide search if bounded box returned nothing
     if (!Array.isArray(list) || list.length === 0) {
       const wideUrl = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&q=${encodeURIComponent(q)}&limit=5`;
       res = await fetch(wideUrl, {
         headers: { 'User-Agent': 'Auto_Booking_Shivamogga/1.0' },
-        signal: AbortSignal.timeout(2500),
+        signal: AbortSignal.timeout(4000),
       });
       list = res.ok ? await res.json() : [];
     }
@@ -161,12 +200,10 @@ async function searchPlacesNear(query, lat = null, lng = null) {
     const remote = (Array.isArray(list) ? list : []).map((item) => {
       const pLat = Number(item.lat);
       const pLng = Number(item.lon);
-      const distKm = Number((haversineKm(centerLat, centerLng, pLat, pLng) * 1.25).toFixed(1));
       return {
         label: item.display_name.split(',').slice(0, 3).join(',').trim(),
         lat: pLat,
         lng: pLng,
-        approxRoadKm: distKm,
         source: 'OPENSTREETMAP',
       };
     });
@@ -180,15 +217,19 @@ async function searchPlacesNear(query, lat = null, lng = null) {
 async function fetchOsrmRoadRoute(pickup, destination) {
   if (typeof fetch !== 'function') return null;
   try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${pickup.lng},${pickup.lat};${destination.lng},${destination.lat}?overview=false`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
+    const url = `https://router.project-osrm.org/route/v1/driving/${pickup.lng},${pickup.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
     if (!res.ok) return null;
     const data = await res.json();
     const route = data?.routes?.[0];
     if (data.code === 'Ok' && route && Number.isFinite(route.distance)) {
-      const distanceKm = Math.max(0.5, Number((route.distance / 1000).toFixed(1)));
+      const distanceKm = Math.max(0.1, Number((route.distance / 1000).toFixed(2)));
       const etaMinutes = Math.max(2, Math.round((route.duration || distanceKm * 130) / 60));
-      return { distanceKm, etaMinutes };
+      // Convert GeoJSON [lng, lat] pairs to Leaflet [lat, lng] pairs
+      const coordinates = Array.isArray(route.geometry?.coordinates)
+        ? route.geometry.coordinates.map(([lng, lat]) => [lat, lng])
+        : [];
+      return { distanceKm, etaMinutes, coordinates };
     }
     return null;
   } catch {
@@ -197,19 +238,13 @@ async function fetchOsrmRoadRoute(pickup, destination) {
 }
 
 async function estimateRoute(pickupInput, destinationInput) {
-  const pickup = resolvePlace(pickupInput);
-  const destination = resolvePlace(destinationInput);
-
-  if (!pickup.label || !destination.label) {
-    const err = new Error('Pickup and destination are required.');
-    err.statusCode = 400;
-    throw err;
-  }
+  const pickup = await ensureResolvedPlace(pickupInput, 'Pickup location');
+  const destination = await ensureResolvedPlace(destinationInput, 'Destination');
 
   const sameLabel = pickup.label.toLowerCase() === destination.label.toLowerCase();
   const straightKm = haversineKm(pickup.lat, pickup.lng, destination.lat, destination.lng);
-  if (sameLabel || straightKm < 0.12) {
-    const err = new Error('Pickup and destination must be different locations (at least 120 m apart).');
+  if (sameLabel || straightKm < 0.1) {
+    const err = new Error('Pickup and destination must be different locations (at least 100 m apart).');
     err.statusCode = 400;
     throw err;
   }
@@ -224,80 +259,59 @@ async function estimateRoute(pickupInput, destinationInput) {
       const origin = `${pickup.lat},${pickup.lng}`;
       const dest = `${destination.lat},${destination.lng}`;
       const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${encodeURIComponent(origin)}&destinations=${encodeURIComponent(dest)}&mode=driving&key=${encodeURIComponent(apiKey)}`;
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       const data = await res.json();
       const el = data?.rows?.[0]?.elements?.[0];
       if (data.status === 'OK' && el?.status === 'OK') {
-        const distanceKm = Math.max(0.5, Number((el.distance.value / 1000).toFixed(1)));
+        const distanceKm = Math.max(0.1, Number((el.distance.value / 1000).toFixed(2)));
         const etaMinutes = Math.max(2, Math.round(el.duration.value / 60));
         resultRoute = {
           pickup: { label: pickup.label, lat: pickup.lat, lng: pickup.lng },
           destination: { label: destination.label, lat: destination.lat, lng: destination.lng },
           distanceKm,
-          straightLineKm: Number(straightKm.toFixed(1)),
           etaMinutes,
+          coordinates: [],
           mapMode: 'GOOGLE_MAPS',
-          routeNote: 'Live road distance & ETA from Google Maps Distance Matrix API.',
+          routeSource: 'GOOGLE_MAPS',
+          isRealGps: pickup.isGps,
+          routeNote: 'Actual road distance & ETA from Google Maps Distance Matrix API.',
         };
       }
     } catch (err) {
-      console.warn('[Maps] Google Maps failed, falling back to DEMO MAP MODE:', err.message);
+      console.warn('[Maps] Google Maps unavailable, trying OpenStreetMap/OSRM:', err.message);
     }
   }
 
+  // Primary actual road routing: OpenStreetMap + OSRM
   if (!resultRoute) {
-    // Only use curated landmark distances when neither endpoint is raw GPS coordinates
-    if (!pickup.isGps && !destination.isGps) {
-      const k1 = `${pickup.label.toLowerCase()}|${destination.label.toLowerCase()}`;
-      const k2 = `${destination.label.toLowerCase()}|${pickup.label.toLowerCase()}`;
-      const curated = DEMO_PAIR_DISTANCES[k1] || DEMO_PAIR_DISTANCES[k2];
-      if (curated) {
-        resultRoute = {
-          pickup: { label: pickup.label, lat: pickup.lat, lng: pickup.lng },
-          destination: { label: destination.label, lat: destination.lat, lng: destination.lng },
-          distanceKm: curated.distanceKm,
-          straightLineKm: Number(straightKm.toFixed(1)),
-          etaMinutes: curated.etaMinutes,
-          mapMode: 'DEMO_MAP_MODE',
-          routeNote: 'DEMO MAP MODE — Curated Shivamogga road distance & ETA (not Google Maps API).',
-        };
-      }
+    const osrm = await fetchOsrmRoadRoute(pickup, destination);
+    if (!osrm) {
+      // Never invent a fake distance or fare when actual road routing is unavailable
+      const err = new Error(
+        'Actual road distance is currently unavailable from the OpenStreetMap routing service. Please check your internet connection and click Retry.'
+      );
+      err.statusCode = 503;
+      throw err;
     }
 
-    // For real GPS or custom pairs, measure real road distance via OSRM first, else Haversine × 1.28
-    if (!resultRoute) {
-      const osrm = await fetchOsrmRoadRoute(pickup, destination);
-      if (osrm) {
-        resultRoute = {
-          pickup: { label: pickup.label, lat: pickup.lat, lng: pickup.lng },
-          destination: { label: destination.label, lat: destination.lat, lng: destination.lng },
-          distanceKm: osrm.distanceKm,
-          straightLineKm: Number(straightKm.toFixed(1)),
-          etaMinutes: osrm.etaMinutes,
-          mapMode: 'DEMO_MAP_MODE',
-          routeNote: `DEMO MAP MODE — GPS road distance via OpenStreetMap (${Number(straightKm.toFixed(1))} km straight-line, ${osrm.distanceKm} km by road).`,
-        };
-      } else {
-        const distanceKm = Math.max(0.5, Number((straightKm * 1.28).toFixed(1)));
-        const etaMinutes = Math.max(5, Math.round(distanceKm * 2.2));
-        resultRoute = {
-          pickup: { label: pickup.label, lat: pickup.lat, lng: pickup.lng },
-          destination: { label: destination.label, lat: destination.lat, lng: destination.lng },
-          distanceKm,
-          straightLineKm: Number(straightKm.toFixed(1)),
-          etaMinutes,
-          mapMode: 'DEMO_MAP_MODE',
-          routeNote: `DEMO MAP MODE — GPS Haversine × 1.28 road estimate (${Number(straightKm.toFixed(1))} km straight-line).`,
-        };
-      }
-    }
+    resultRoute = {
+      pickup: { label: pickup.label, lat: pickup.lat, lng: pickup.lng },
+      destination: { label: destination.label, lat: destination.lat, lng: destination.lng },
+      distanceKm: osrm.distanceKm,
+      etaMinutes: osrm.etaMinutes,
+      coordinates: osrm.coordinates,
+      mapMode: 'DEMO_MAP_MODE', // DB enum compatibility (clearly labelled as OpenStreetMap road route in routeNote)
+      routeSource: 'OSRM_OPENSTREETMAP',
+      isRealGps: pickup.isGps,
+      routeNote: pickup.isGps
+        ? `Actual road distance (${osrm.distanceKm} km) via OpenStreetMap/OSRM from your live GPS pickup.`
+        : `Actual road distance (${osrm.distanceKm} km) via OpenStreetMap/OSRM (DEMO MAP MODE — landmark pickup).`,
+    };
   }
 
-  // Prevent absurd inter-city fares (e.g. when desktop IP/GPS is 250+ km away in another city)
   if (resultRoute.distanceKm > MAX_AUTO_TRIP_KM) {
     const err = new Error(
-      `Calculated GPS distance is ${resultRoute.distanceKm} km, which exceeds the ${MAX_AUTO_TRIP_KM} km local auto-rickshaw service limit. ` +
-        `Your device GPS appears far from the selected destination (desktop Wi-Fi/IP geolocation often resolves to another city). ` +
+      `Actual road distance is ${resultRoute.distanceKm} km, which exceeds the ${MAX_AUTO_TRIP_KM} km local auto-rickshaw service limit. ` +
         `Please select a nearby destination within ${MAX_AUTO_TRIP_KM} km or switch Pickup to a Shivamogga landmark.`
     );
     err.statusCode = 400;
@@ -316,6 +330,7 @@ module.exports = {
   findNearestShivamoggaPlace,
   reverseGeocodeGps,
   searchPlacesNear,
+  geocodeAddress,
   estimateRoute,
   resolvePlace,
   findKnownPlace,
