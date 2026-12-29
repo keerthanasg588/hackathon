@@ -8,6 +8,7 @@ const {
   updateActiveFare,
   getStands,
   getPlaces,
+  getPublicHighlights,
 } = require('../controllers/fareController');
 
 const {
@@ -76,6 +77,7 @@ router.get('/fares/history', protect, authorize('POLICE', 'ADMIN'), getFareHisto
 router.put('/fares/active', protect, authorize('POLICE', 'ADMIN'), updateActiveFare);
 router.get('/stands', getStands);
 router.get('/places', getPlaces);
+router.get('/public/highlights', getPublicHighlights);
 
 // Driver routes
 router.post('/drivers/profile', protect, authorize('DRIVER'), upsertDriverProfile);

@@ -1,6 +1,8 @@
 const FareConfiguration = require('../models/FareConfiguration');
 const AutoStand = require('../models/AutoStand');
-const { getActiveFareConfig } = require('../utils/fare');
+const Rating = require('../models/Rating');
+const Driver = require('../models/Driver');
+const { getActiveFareConfig, isNightHour } = require('../utils/fare');
 const { SHIVAMOGGA_PLACES } = require('../utils/maps');
 const { logAudit } = require('../utils/audit');
 
@@ -105,4 +107,65 @@ function getPlaces(req, res) {
   return res.json({ ok: true, places: SHIVAMOGGA_PLACES });
 }
 
-module.exports = { getActiveFare, getFareHistory, updateActiveFare, getStands, getPlaces };
+async function getPublicHighlights(req, res, next) {
+  try {
+    const fareConfig = await getActiveFareConfig();
+    const limitHours = Number(fareConfig.nightDutyLimitHours || 6);
+
+    const [ratingAgg, recentRaw, approvedCount, compliantCount, limitReachedCount] = await Promise.all([
+      Rating.aggregate([
+        {
+          $group: {
+            _id: null,
+            avgRating: { $avg: '$score' },
+            totalRatings: { $sum: 1 },
+          },
+        },
+      ]),
+      Rating.find()
+        .populate('passenger', 'name')
+        .populate('driver', 'driverCode')
+        .sort({ createdAt: -1 })
+        .limit(4),
+      Driver.countDocuments({ approvalStatus: 'APPROVED' }),
+      Driver.countDocuments({
+        approvalStatus: 'APPROVED',
+        nightDutyHoursToday: { $lt: limitHours },
+      }),
+      Driver.countDocuments({
+        nightDutyHoursToday: { $gte: limitHours },
+      }),
+    ]);
+
+    const recentRatings = recentRaw.map((r) => ({
+      id: r._id,
+      score: r.score,
+      comment: r.comment || '',
+      passengerName: (r.passenger?.name || 'Passenger').split(' ')[0],
+      driverCode: r.driver?.driverCode || 'DRV',
+      createdAt: r.createdAt,
+    }));
+
+    return res.json({
+      ok: true,
+      ratings: {
+        avgRating: ratingAgg[0] ? Number(ratingAgg[0].avgRating.toFixed(1)) : 0,
+        totalRatings: ratingAgg[0]?.totalRatings || 0,
+        recent: recentRatings,
+      },
+      nightDuty: {
+        startHour: Number(fareConfig.nightDutyStartHour ?? 22),
+        endHour: Number(fareConfig.nightDutyEndHour ?? 5),
+        limitHours,
+        isNightNow: isNightHour(fareConfig),
+        approvedDrivers: approvedCount,
+        compliantDrivers: compliantCount,
+        limitReachedDrivers: limitReachedCount,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+module.exports = { getActiveFare, getFareHistory, updateActiveFare, getStands, getPlaces, getPublicHighlights };

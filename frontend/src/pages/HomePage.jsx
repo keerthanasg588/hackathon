@@ -13,6 +13,8 @@ import {
   Loader2,
   ArrowRight,
   RefreshCw,
+  Star,
+  Moon,
 } from 'lucide-react';
 import api, { checkBackendHealth } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -21,6 +23,7 @@ export default function HomePage() {
   const { user } = useAuth();
   const [health, setHealth] = useState(null);
   const [fare, setFare] = useState(null);
+  const [highlights, setHighlights] = useState(null);
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState('');
 
@@ -31,10 +34,15 @@ export default function HomePage() {
       const h = await checkBackendHealth();
       setHealth(h);
       try {
-        const { data } = await api.get('/fares/active');
-        setFare(data.fareConfig);
+        const [fareRes, hiRes] = await Promise.all([
+          api.get('/fares/active'),
+          api.get('/public/highlights'),
+        ]);
+        setFare(fareRes.data.fareConfig);
+        setHighlights(hiRes.data);
       } catch {
         setFare(null);
+        setHighlights(null);
       }
       setStatus('ok');
     } catch (err) {
@@ -72,12 +80,6 @@ export default function HomePage() {
           <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
             Know who is driving you. Know what you will pay. Know that the auto is authorized.
           </h1>
-
-          <p className="text-slate-300 text-base sm:text-lg max-w-2xl">
-            Eliminating overcharging, unverified autos, and unsafe late-night rides in Shivamogga
-            with standardized <strong className="text-yellow-300">₹{fare?.ratePerKm ?? 40}/km</strong>{' '}
-            fares, opaque-token QR verification, night-duty limits, and live Traffic Police oversight.
-          </p>
 
           <div className="flex flex-wrap gap-3 pt-2">
             <Link
@@ -130,10 +132,6 @@ export default function HomePage() {
                 <span className={health.database === 'CONNECTED' ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-semibold'}>
                   {health.database}
                 </span>
-              </div>
-              <div className="flex items-center justify-between bg-slate-800 px-3 py-2 rounded-lg">
-                <span className="text-slate-400">Map Engine</span>
-                <span className="text-yellow-300 font-semibold">{health.mapMode}</span>
               </div>
               <div className="flex items-center justify-between bg-slate-800 px-3 py-2 rounded-lg">
                 <span className="text-slate-400">Approved Fare Rate</span>
@@ -194,6 +192,115 @@ export default function HomePage() {
             Clearly labelled Demo WhatsApp Booking flow plus simulated GPS/SOS alerts routed straight
             to Traffic Police.
           </p>
+        </div>
+      </section>
+
+      {/* Live Passenger Ratings & Night Duty Section */}
+      <section className="grid lg:grid-cols-2 gap-6">
+        {/* Passenger Ratings */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+              <Star className="w-5 h-5 text-amber-500 fill-amber-400" />
+              Passenger Ratings
+            </h2>
+            <div className="text-right">
+              <div className="text-2xl font-extrabold text-slate-900 leading-none">
+                {highlights?.ratings?.totalRatings ? `${highlights.ratings.avgRating} / 5` : '—'}
+              </div>
+              <div className="text-xs text-slate-500">
+                {highlights?.ratings?.totalRatings || 0} verified trip rating{highlights?.ratings?.totalRatings === 1 ? '' : 's'}
+              </div>
+            </div>
+          </div>
+
+          {!highlights?.ratings?.recent?.length ? (
+            <div className="bg-slate-50 border border-dashed border-slate-300 rounded-xl p-5 text-center text-sm text-slate-500">
+              No passenger ratings yet. Complete a verified trip to leave the first rating.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {highlights.ratings.recent.map((r) => (
+                <div key={r.id} className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-800">
+                      {r.passengerName} <span className="font-mono text-slate-500">• {r.driverCode}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 font-bold text-amber-600">
+                      {Array.from({ length: r.score }).map((_, idx) => (
+                        <Star key={idx} className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                      ))}
+                      <span className="ml-1 text-slate-700">{r.score}/5</span>
+                    </span>
+                  </div>
+                  {r.comment && <p className="text-sm text-slate-600">“{r.comment}”</p>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Night Duty Safety */}
+        <div className="bg-slate-950 text-white border border-slate-800 rounded-2xl p-6 shadow-sm space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-xl font-bold flex items-center gap-2">
+              <Moon className="w-5 h-5 text-yellow-400" />
+              Night-Duty Safety Limit
+            </h2>
+            <span
+              className={`text-xs font-bold px-2.5 py-1 rounded-full ${
+                highlights?.nightDuty?.isNightNow
+                  ? 'bg-indigo-500/30 border border-indigo-400/50 text-indigo-200'
+                  : 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
+              }`}
+            >
+              {highlights?.nightDuty?.isNightNow ? 'NIGHT HOURS ACTIVE' : 'DAY HOURS'}
+            </span>
+          </div>
+
+          <p className="text-sm text-slate-300">
+            Drivers are automatically capped during night hours to prevent fatigue and keep
+            late-night Shivamogga rides safe.
+          </p>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
+              <div className="text-lg font-extrabold text-yellow-300">
+                {String(highlights?.nightDuty?.startHour ?? fare?.nightDutyStartHour ?? 22).padStart(2, '0')}:00
+              </div>
+              <div className="text-[11px] text-slate-400">Starts</div>
+            </div>
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
+              <div className="text-lg font-extrabold text-yellow-300">
+                {String(highlights?.nightDuty?.endHour ?? fare?.nightDutyEndHour ?? 5).padStart(2, '0')}:00
+              </div>
+              <div className="text-[11px] text-slate-400">Ends</div>
+            </div>
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
+              <div className="text-lg font-extrabold text-white">
+                {highlights?.nightDuty?.limitHours ?? fare?.nightDutyLimitHours ?? 6} hrs
+              </div>
+              <div className="text-[11px] text-slate-400">Max Limit</div>
+            </div>
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
+              <div className="text-lg font-extrabold text-emerald-400">
+                {highlights?.nightDuty?.compliantDrivers ?? 0}
+              </div>
+              <div className="text-[11px] text-slate-400">Eligible</div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-xs text-slate-300">
+            <span>
+              Approved drivers within limit:{' '}
+              <strong className="text-emerald-300">
+                {highlights?.nightDuty?.compliantDrivers ?? 0} / {highlights?.nightDuty?.approvedDrivers ?? 0}
+              </strong>
+            </span>
+            <span className="text-amber-300">
+              Auto-blocked at limit: <strong>{highlights?.nightDuty?.limitReachedDrivers ?? 0}</strong>
+            </span>
+          </div>
         </div>
       </section>
 
