@@ -45,7 +45,7 @@ const {
   triggerGpsAlert,
 } = require('../controllers/bookingTripController');
 
-const { generateTripQR, getTripQR, verifyQRToken } = require('../controllers/qrController');
+const { getQRConfig, generateTripQR, getTripQR, verifyQRToken } = require('../controllers/qrController');
 
 const {
   createRating,
@@ -118,6 +118,7 @@ router.get('/trips/:id/receipt', protect, getReceipt);
 router.post('/trips/:id/gps-alert', protect, triggerGpsAlert);
 
 // QR Verification (SCAN → VERIFY → TRAVEL)
+router.get('/qr/config', getQRConfig);
 router.post('/qr/generate/:tripId', protect, generateTripQR);
 router.get('/qr/trip/:tripId', protect, getTripQR);
 router.get('/qr/verify/:token', verifyQRToken);

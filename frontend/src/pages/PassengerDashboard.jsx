@@ -41,6 +41,8 @@ export default function PassengerDashboard() {
 
   // Modals / inline panels
   const [qrModal, setQrModal] = useState(null);
+  const [qrBaseUrl, setQrBaseUrl] = useState('http://localhost:5173');
+  const [qrHint, setQrHint] = useState('');
   const [receiptModal, setReceiptModal] = useState(null);
   const [ratingTrip, setRatingTrip] = useState(null);
   const [ratingScore, setRatingScore] = useState(5);
@@ -53,16 +55,21 @@ export default function PassengerDashboard() {
 
   async function loadBase() {
     try {
-      const [pRes, fRes, tRes, cRes] = await Promise.all([
+      const [pRes, fRes, tRes, cRes, qRes] = await Promise.all([
         api.get('/places'),
         api.get('/fares/active'),
         api.get('/trips/my'),
         api.get('/complaints/my'),
+        api.get('/qr/config').catch(() => ({ data: {} })),
       ]);
       setPlaces(pRes.data.places || []);
       setFareConfig(fRes.data.fareConfig);
       setTrips(tRes.data.trips || []);
       setComplaints(cRes.data.complaints || []);
+      if (qRes.data?.publicBaseUrl) {
+        setQrBaseUrl(qRes.data.publicBaseUrl);
+        setQrHint(qRes.data.hint || '');
+      }
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Failed to load dashboard data.' });
     }
@@ -751,29 +758,52 @@ export default function PassengerDashboard() {
         </div>
       )}
 
-      {/* QR Modal */}
-      {qrModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-sm w-full text-center space-y-4">
-            <div className="flex justify-between items-center">
-              <h3 className="font-bold text-lg">Trip QR Token</h3>
-              <button type="button" onClick={() => setQrModal(null)}><X className="w-5 h-5" /></button>
+      {/* QR Modal — encodes mobile-scannable verification URL (opaque token only, zero PII) */}
+      {qrModal && (() => {
+        const verifyUrl = `${qrBaseUrl}/verify/${qrModal.token}`;
+        return (
+          <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl p-6 max-w-sm w-full text-center space-y-4">
+              <div className="flex justify-between items-center">
+                <h3 className="font-bold text-lg">Scan to Verify Ride</h3>
+                <button type="button" onClick={() => setQrModal(null)}><X className="w-5 h-5" /></button>
+              </div>
+              <div className="flex justify-center p-4 bg-slate-50 rounded-2xl border">
+                <QRCodeCanvas value={verifyUrl} size={210} />
+              </div>
+              <div className="space-y-1">
+                <div className="font-mono text-xs font-bold bg-slate-100 py-1.5 px-2 rounded-lg">
+                  {qrModal.token}
+                </div>
+                <a
+                  href={verifyUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block text-[11px] font-mono text-emerald-700 underline break-all"
+                >
+                  {verifyUrl}
+                </a>
+              </div>
+              <p className="text-xs text-slate-600">
+                Scan with <strong>any mobile phone camera</strong> to view Ride Details, Date, Time,
+                Destination, Price &amp; Driver Permit. Contains only an opaque token (zero PII).
+              </p>
+              {qrHint && (
+                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                  {qrHint}
+                </p>
+              )}
+              <Link
+                to={`/verify/${qrModal.token}`}
+                onClick={() => setQrModal(null)}
+                className="block w-full bg-emerald-700 text-white font-semibold py-2.5 rounded-xl text-sm"
+              >
+                Open Verification Screen
+              </Link>
             </div>
-            <div className="flex justify-center p-4 bg-slate-50 rounded-2xl border">
-              <QRCodeCanvas value={qrModal.token} size={200} />
-            </div>
-            <div className="font-mono text-sm font-bold bg-slate-100 py-2 rounded-lg">{qrModal.token}</div>
-            <p className="text-xs text-slate-500">Contains ONLY an opaque token — zero personal data.</p>
-            <Link
-              to={`/verify/${qrModal.token}`}
-              onClick={() => setQrModal(null)}
-              className="block w-full bg-emerald-700 text-white font-semibold py-2.5 rounded-xl text-sm"
-            >
-              Open Verification Screen
-            </Link>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Digital Receipt Modal */}
       {receiptModal && (
