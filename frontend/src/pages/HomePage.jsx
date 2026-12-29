@@ -14,7 +14,6 @@ import {
   ArrowRight,
   RefreshCw,
   Star,
-  Moon,
 } from 'lucide-react';
 import api, { checkBackendHealth } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -191,8 +190,8 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Live Passenger Ratings & Night Duty Section */}
-      <section className="grid lg:grid-cols-2 gap-6">
+      {/* Live Passenger Ratings Section */}
+      <section className="space-y-6">
         {/* Passenger Ratings */}
         <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
           <div className="flex items-center justify-between gap-3">
@@ -215,7 +214,7 @@ export default function HomePage() {
               No passenger ratings yet. Complete a verified trip to leave the first rating.
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="grid sm:grid-cols-2 gap-3">
               {highlights.ratings.recent.map((r) => (
                 <div key={r.id} className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1">
                   <div className="flex items-center justify-between text-xs">
@@ -235,73 +234,10 @@ export default function HomePage() {
             </div>
           )}
         </div>
-
-        {/* Night Duty Safety */}
-        <div className="bg-slate-950 text-white border border-slate-800 rounded-2xl p-6 shadow-sm space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-xl font-bold flex items-center gap-2">
-              <Moon className="w-5 h-5 text-yellow-400" />
-              Night-Duty Safety Limit
-            </h2>
-            <span
-              className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-                highlights?.nightDuty?.isNightNow
-                  ? 'bg-indigo-500/30 border border-indigo-400/50 text-indigo-200'
-                  : 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
-              }`}
-            >
-              {highlights?.nightDuty?.isNightNow ? 'NIGHT HOURS ACTIVE' : 'DAY HOURS'}
-            </span>
-          </div>
-
-          <p className="text-sm text-slate-300">
-            Drivers are automatically capped during night hours to prevent fatigue and keep
-            late-night Shivamogga rides safe.
-          </p>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
-              <div className="text-lg font-extrabold text-yellow-300">
-                {String(highlights?.nightDuty?.startHour ?? fare?.nightDutyStartHour ?? 22).padStart(2, '0')}:00
-              </div>
-              <div className="text-[11px] text-slate-400">Starts</div>
-            </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
-              <div className="text-lg font-extrabold text-yellow-300">
-                {String(highlights?.nightDuty?.endHour ?? fare?.nightDutyEndHour ?? 5).padStart(2, '0')}:00
-              </div>
-              <div className="text-[11px] text-slate-400">Ends</div>
-            </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
-              <div className="text-lg font-extrabold text-white">
-                {highlights?.nightDuty?.limitHours ?? fare?.nightDutyLimitHours ?? 6} hrs
-              </div>
-              <div className="text-[11px] text-slate-400">Max Limit</div>
-            </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-3">
-              <div className="text-lg font-extrabold text-emerald-400">
-                {highlights?.nightDuty?.compliantDrivers ?? 0}
-              </div>
-              <div className="text-[11px] text-slate-400">Eligible</div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-xs text-slate-300">
-            <span>
-              Approved drivers within limit:{' '}
-              <strong className="text-emerald-300">
-                {highlights?.nightDuty?.compliantDrivers ?? 0} / {highlights?.nightDuty?.approvedDrivers ?? 0}
-              </strong>
-            </span>
-            <span className="text-amber-300">
-              Auto-blocked at limit: <strong>{highlights?.nightDuty?.limitReachedDrivers ?? 0}</strong>
-            </span>
-          </div>
-        </div>
       </section>
 
-      {/* Problem -> Solution + Fictional Demo Credentials */}
-      <section className="grid lg:grid-cols-2 gap-6">
+      {/* Problem -> Solution */}
+      <section>
         <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
           <h2 className="text-xl font-bold flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 text-amber-600" />
@@ -313,35 +249,6 @@ export default function HomePage() {
             <li><strong>Night-time fatigue & passenger safety</strong> → Night-duty hour limit, GPS/SOS alerts & 112 helpline.</li>
             <li><strong>Zero digital accountability</strong> → Ratings (1 per trip), complaints w/ evidence & audit trail.</li>
           </ul>
-        </div>
-
-        <div className="bg-slate-100 border border-slate-200 rounded-2xl p-6 space-y-3">
-          <h2 className="text-xl font-bold text-slate-900">Fictional Demo Accounts (after seeding)</h2>
-          <p className="text-xs text-slate-600">
-            All seeded demo accounts use password: <code className="bg-white px-2 py-0.5 rounded border">Password@123</code>
-          </p>
-          <div className="grid sm:grid-cols-2 gap-2 text-xs font-mono">
-            <div className="bg-white p-2.5 rounded-lg border">
-              <div className="font-sans font-bold text-slate-700">Passenger</div>
-              passenger@shivamoggaauto.demo
-            </div>
-            <div className="bg-white p-2.5 rounded-lg border">
-              <div className="font-sans font-bold text-emerald-700">Driver 1 (Approved/Online)</div>
-              driver1@shivamoggaauto.demo
-            </div>
-            <div className="bg-white p-2.5 rounded-lg border">
-              <div className="font-sans font-bold text-amber-700">Driver 2 (Pending)</div>
-              driver2@shivamoggaauto.demo
-            </div>
-            <div className="bg-white p-2.5 rounded-lg border">
-              <div className="font-sans font-bold text-blue-700">Traffic Police (Seeded)</div>
-              police@shivamoggaauto.demo
-            </div>
-            <div className="bg-white p-2.5 rounded-lg border sm:col-span-2">
-              <div className="font-sans font-bold text-purple-700">Admin (Seeded)</div>
-              admin@shivamoggaauto.demo
-            </div>
-          </div>
         </div>
       </section>
     </div>

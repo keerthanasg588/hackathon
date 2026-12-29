@@ -137,9 +137,24 @@ export default function PassengerDashboard() {
           });
         }
       },
-      () => {
+      (err) => {
         setGpsCapturing(false);
-        setNotice({ type: 'error', text: 'Location permission denied. Select a Shivamogga pickup landmark manually.' });
+        if (err?.code === 1) {
+          setNotice({
+            type: 'error',
+            text: 'Location permission denied. In Windows: Settings → Privacy & security → Location → turn ON Location services & Let desktop apps access your location. In your browser: click the lock/info icon next to localhost:5173 → Allow Location, then click Use GPS again.',
+          });
+        } else if (err?.code === 2) {
+          setNotice({
+            type: 'error',
+            text: 'GPS position unavailable. Make sure Windows Location Services is turned ON, or pick a Shivamogga landmark manually.',
+          });
+        } else {
+          setNotice({
+            type: 'error',
+            text: 'Location request timed out. Please click Use GPS again or select a Shivamogga pickup landmark manually.',
+          });
+        }
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
