@@ -9,7 +9,6 @@ import {
   Receipt,
   Star,
   AlertTriangle,
-  MessageCircle,
   ShieldAlert,
   Loader2,
   CheckCircle2,
@@ -18,10 +17,9 @@ import {
 } from 'lucide-react';
 import api from '../services/api.js';
 import StatusBadge from '../components/StatusBadge.jsx';
-import WhatsAppSimulator from '../components/WhatsAppSimulator.jsx';
 
 export default function PassengerDashboard() {
-  const [tab, setTab] = useState('book'); // book | calculator | whatsapp | trips | complaints
+  const [tab, setTab] = useState('book'); // book | calculator | trips | complaints
   const [places, setPlaces] = useState([]);
   const [fareConfig, setFareConfig] = useState(null);
   const [pickup, setPickup] = useState('Shivamogga City Bus Stand');
@@ -32,7 +30,6 @@ export default function PassengerDashboard() {
   const [calcResult, setCalcResult] = useState(null);
   const [pickupCoords, setPickupCoords] = useState(null);
   const [estimate, setEstimate] = useState(null);
-  const [waMessage, setWaMessage] = useState('Book Shivamogga City Bus Stand to Kuvempu University');
 
   const [trips, setTrips] = useState([]);
   const [complaints, setComplaints] = useState([]);
@@ -153,7 +150,7 @@ export default function PassengerDashboard() {
       });
       setNotice({
         type: 'ok',
-        text: `${channel === 'WHATSAPP_DEMO' ? 'Demo WhatsApp Booking' : 'Prepaid Booking'} confirmed! Trip ${data.trip.tripCode} assigned to verified driver ${data.trip.driver?.user?.name}.`,
+        text: `Prepaid Booking confirmed! Trip ${data.trip.tripCode} assigned to verified driver ${data.trip.driver?.user?.name}.`,
       });
       setEstimate(null);
       await loadBase();
@@ -164,21 +161,6 @@ export default function PassengerDashboard() {
     } finally {
       setLoading(false);
     }
-  }
-
-  async function handleWhatsAppParseAndBook(e) {
-    e.preventDefault();
-    const cleaned = waMessage.replace(/book/i, '').trim();
-    const parts = cleaned.split(/\s+to\s+/i);
-    if (parts.length < 2) {
-      setNotice({ type: 'error', text: 'Use format: "Book <Pickup> to <Destination>"' });
-      return;
-    }
-    const p = parts[0].trim();
-    const d = parts[1].trim();
-    setPickup(p);
-    setDestination(d);
-    await handleBook('WHATSAPP_DEMO', p, d);
   }
 
   async function openReceipt(tripId) {
@@ -272,7 +254,6 @@ export default function PassengerDashboard() {
         <div className="flex flex-wrap gap-2">
           {tabBtn('book', 'Book Ride')}
           {tabBtn('calculator', 'Fare Calculator')}
-          {tabBtn('whatsapp', 'WhatsApp Demo Bot')}
           {tabBtn('trips', `My Trips (${trips.length})`)}
           {tabBtn('complaints', `Complaints (${complaints.length})`)}
         </div>
@@ -533,20 +514,6 @@ export default function PassengerDashboard() {
         </div>
       )}
 
-      {/* WHATSAPP DEMO BOT TAB */}
-      {tab === 'whatsapp' && (
-        <div className="space-y-3">
-          <div className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3">
-            <strong>Backup Local Demo Chat Simulator:</strong> Uses the exact same backend state
-            machine, MongoDB Atlas data, 3% commission fare engine, and QR verification as Meta&apos;s
-            official WhatsApp Cloud API webhook (`/api/whatsapp/webhook`). When you accept, start, or
-            complete the ride on the Driver dashboard, click <strong>Refresh Updates</strong> to see
-            outbound driver messages, location pins, and receipt!
-          </div>
-          <WhatsAppSimulator onTripChanged={loadBase} />
-        </div>
-      )}
-
       {/* TRIPS TAB */}
       {tab === 'trips' && (
         <div className="space-y-4">
@@ -560,7 +527,7 @@ export default function PassengerDashboard() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="font-mono font-bold text-slate-900">{t.tripCode}</span>{' '}
-                    <span className="text-xs text-slate-500">• {t.channel === 'WHATSAPP_DEMO' ? 'WhatsApp Demo' : 'Web'} • {t.mapMode}</span>
+                    <span className="text-xs text-slate-500">• {t.mapMode}</span>
                   </div>
                   <StatusBadge status={t.status} />
                 </div>

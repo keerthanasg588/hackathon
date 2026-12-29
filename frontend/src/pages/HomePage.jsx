@@ -7,7 +7,7 @@ import {
   MapPin,
   AlertTriangle,
   Clock,
-  MessageCircle,
+  ShieldAlert,
   CheckCircle2,
   AlertCircle,
   Loader2,
@@ -182,11 +182,11 @@ export default function HomePage() {
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2 shadow-sm">
-          <MessageCircle className="w-6 h-6 text-green-600" />
-          <h3 className="font-bold text-slate-900">WhatsApp & Safety Alerts</h3>
+          <ShieldAlert className="w-6 h-6 text-red-600" />
+          <h3 className="font-bold text-slate-900">Safety Alerts &amp; Helpline</h3>
           <p className="text-sm text-slate-600">
-            Clearly labelled Demo WhatsApp Booking flow plus simulated GPS/SOS alerts routed straight
-            to Traffic Police.
+            Simulated GPS / SOS alerts routed straight to Traffic Police alongside the prominent{' '}
+            <strong>112</strong> Emergency Helpline.
           </p>
         </div>
       </section>

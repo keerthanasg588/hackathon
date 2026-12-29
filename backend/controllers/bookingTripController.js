@@ -13,7 +13,6 @@ const { getActiveFareConfig, calculateFareBreakdown, isNightHour, roundMoney } =
 const { generateCode, generateQRToken } = require('../utils/codes');
 const { isDocumentExpired } = require('../utils/permits');
 const { logAudit } = require('../utils/audit');
-const { notifyTripStatusChange } = require('../utils/whatsappNotifier');
 
 const VALID_TRANSITIONS = {
   REQUESTED: ['ACCEPTED', 'CANCELLED'],
@@ -118,7 +117,7 @@ async function createBookingForPassenger({
   const paymentRef = generateCode('DEMO-PAY');
   const qrToken = generateQRToken();
 
-  const safeChannel = ['WHATSAPP', 'WHATSAPP_DEMO'].includes(channel) ? channel : 'WEB';
+  const safeChannel = 'WEB';
 
   const booking = await Booking.create({
     bookingCode,
@@ -190,12 +189,7 @@ async function createBookingForPassenger({
   await logAudit({
     actor: passengerId,
     actorRole,
-    action:
-      safeChannel === 'WHATSAPP'
-        ? 'WHATSAPP_BOOKING_CREATED'
-        : safeChannel === 'WHATSAPP_DEMO'
-        ? 'WHATSAPP_DEMO_BOOKING_CREATED'
-        : 'BOOKING_CREATED',
+    action: 'BOOKING_CREATED',
     entityType: 'TRIP',
     entityId: trip._id,
     details: {
@@ -443,14 +437,6 @@ async function handleTransition(req, res, next, targetStatus, actorMode) {
       entityId: trip._id,
       details: { tripCode: trip.tripCode, finalFare: trip.finalFare, reason: trip.cancelReason },
     });
-
-    // Dispatch live WhatsApp notification (Cloud API + Local Chat Simulator transcript)
-    if (['ACCEPTED', 'STARTED', 'COMPLETED', 'CANCELLED'].includes(targetStatus)) {
-      await notifyTripStatusChange(trip._id, targetStatus, {
-        reason: trip.cancelReason,
-        byDriver: actorMode === 'DRIVER' && targetStatus === 'CANCELLED',
-      });
-    }
 
     return res.json({ ok: true, trip });
   } catch (error) {
