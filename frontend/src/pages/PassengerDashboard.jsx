@@ -16,6 +16,7 @@ import {
   Upload,
   ExternalLink,
   RefreshCw,
+  Search,
 } from 'lucide-react';
 import api from '../services/api.js';
 import StatusBadge from '../components/StatusBadge.jsx';
@@ -31,6 +32,12 @@ export default function PassengerDashboard() {
   const [calcWaiting, setCalcWaiting] = useState(0);
   const [calcResult, setCalcResult] = useState(null);
   const [pickupCoords, setPickupCoords] = useState(null);
+  const [gpsInfo, setGpsInfo] = useState(null);
+  const [gpsCapturing, setGpsCapturing] = useState(false);
+  const [destCoords, setDestCoords] = useState(null);
+  const [destQuery, setDestQuery] = useState('');
+  const [destResults, setDestResults] = useState([]);
+  const [searchingDest, setSearchingDest] = useState(false);
   const [estimate, setEstimate] = useState(null);
 
   const [trips, setTrips] = useState([]);
@@ -80,24 +87,105 @@ export default function PassengerDashboard() {
     loadBase();
   }, []);
 
+  async function refreshGpsDistance(coords, destTarget) {
+    try {
+      const { data } = await api.post('/bookings/gps-info', {
+        lat: coords.lat,
+        lng: coords.lng,
+        accuracy: coords.accuracy || 0,
+        destination: destTarget,
+      });
+      setGpsInfo(data.gps);
+      return data.gps;
+    } catch {
+      return null;
+    }
+  }
+
   function useCurrentGPS() {
     if (!navigator.geolocation) {
       setNotice({ type: 'error', text: 'GPS is not supported in this browser. Pick a landmark manually.' });
       return;
     }
+    setGpsCapturing(true);
+    setEstimate(null);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setPickupCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setPickup('Shivamogga City Bus Stand');
-        setNotice({
-          type: 'ok',
-          text: `GPS captured (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}) — using DEMO MAP MODE for route calculation.`,
-        });
+      async (pos) => {
+        const coords = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy || 0,
+        };
+        const info = await refreshGpsDistance(coords, destCoords || destination);
+        const label = info?.detectedLabel || `GPS (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`;
+        const nextPickup = { label, lat: coords.lat, lng: coords.lng, isGps: true };
+        setPickupCoords(nextPickup);
+        setGpsCapturing(false);
+
+        if (info?.insideShivamogga) {
+          setNotice({
+            type: 'ok',
+            text: `GPS captured (${label}) — ${info.destinationDistance?.estimatedRoadKm ?? 'calculating'} km estimated road distance to ${destCoords?.label || destination}.`,
+          });
+          if (!info.destinationDistance?.exceedsAutoLimit) {
+            await handleEstimate(nextPickup, destCoords || destination);
+          }
+        } else {
+          setNotice({
+            type: 'error',
+            text: `Your device GPS (${label}) is ${info?.distanceFromShivamoggaKm ?? '?'} km away from Shivamogga. Pick a nearby destination within ${info?.maxAutoTripKm ?? 60} km or switch Pickup to Shivamogga City Bus Stand to avoid an inter-city fare.`,
+          });
+        }
       },
       () => {
+        setGpsCapturing(false);
         setNotice({ type: 'error', text: 'Location permission denied. Select a Shivamogga pickup landmark manually.' });
-      }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
+  }
+
+  async function searchDestination(e) {
+    if (e) e.preventDefault();
+    const q = destQuery.trim();
+    if (q.length < 2) return;
+    setSearchingDest(true);
+    try {
+      const params = new URLSearchParams({ q });
+      if (pickupCoords) {
+        params.set('lat', String(pickupCoords.lat));
+        params.set('lng', String(pickupCoords.lng));
+      }
+      const { data } = await api.get(`/places/search?${params.toString()}`);
+      setDestResults(data.places || []);
+    } catch {
+      setDestResults([]);
+    } finally {
+      setSearchingDest(false);
+    }
+  }
+
+  async function selectCustomDestination(place) {
+    const destObj = { label: place.label, lat: place.lat, lng: place.lng, isGps: true };
+    setDestCoords(destObj);
+    setDestResults([]);
+    setDestQuery(place.label);
+    setEstimate(null);
+    if (pickupCoords) {
+      await refreshGpsDistance(pickupCoords, destObj);
+    }
+    await handleEstimate(pickupCoords || pickup, destObj);
+  }
+
+  function switchPickupToShivamogga(label = 'Shivamogga City Bus Stand') {
+    setPickup(label);
+    setPickupCoords(null);
+    setGpsInfo(null);
+    setDestCoords(null);
+    setDestQuery('');
+    setDestResults([]);
+    setEstimate(null);
+    setNotice({ type: 'ok', text: `Switched pickup to ${label} (local Shivamogga fare).` });
   }
 
   async function handleEstimate(customPickup, customDest) {
@@ -105,16 +193,17 @@ export default function PassengerDashboard() {
     setNotice({ type: '', text: '' });
     try {
       const pPayload =
-        pickupCoords && !customPickup
-          ? { label: pickup, lat: pickupCoords.lat, lng: pickupCoords.lng }
-          : customPickup || pickup;
+        customPickup ||
+        (pickupCoords ? { label: pickupCoords.label, lat: pickupCoords.lat, lng: pickupCoords.lng, isGps: true } : pickup);
+      const dPayload = customDest || destCoords || destination;
       const { data } = await api.post('/bookings/estimate', {
         pickup: pPayload,
-        destination: customDest || destination,
+        destination: dPayload,
         waitingMinutes: Number(waitingMinutes || 0),
       });
       setEstimate(data.estimate);
     } catch (err) {
+      setEstimate(null);
       setNotice({ type: 'error', text: err.response?.data?.message || 'Failed to estimate fare.' });
     } finally {
       setLoading(false);
@@ -143,12 +232,12 @@ export default function PassengerDashboard() {
     setNotice({ type: '', text: '' });
     try {
       const pPayload =
-        pickupCoords && !customPickup
-          ? { label: pickup, lat: pickupCoords.lat, lng: pickupCoords.lng }
-          : customPickup || pickup;
+        customPickup ||
+        (pickupCoords ? { label: pickupCoords.label, lat: pickupCoords.lat, lng: pickupCoords.lng, isGps: true } : pickup);
+      const dPayload = customDest || destCoords || destination;
       const { data } = await api.post('/bookings', {
         pickup: pPayload,
-        destination: customDest || destination,
+        destination: dPayload,
         waitingMinutes: Number(waitingMinutes || 0),
         channel,
       });
@@ -305,38 +394,78 @@ export default function PassengerDashboard() {
                   <label className="text-sm font-medium text-slate-700">Pickup Location</label>
                   <button
                     type="button"
+                    disabled={gpsCapturing}
                     onClick={useCurrentGPS}
-                    className="text-xs font-semibold text-blue-700 inline-flex items-center gap-1 hover:underline"
+                    className="text-xs font-semibold text-blue-700 inline-flex items-center gap-1 hover:underline disabled:opacity-60"
                   >
-                    <Navigation className="w-3.5 h-3.5" /> Use GPS
+                    {gpsCapturing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Navigation className="w-3.5 h-3.5" />}
+                    {gpsCapturing ? 'Detecting GPS...' : 'Use GPS'}
                   </button>
                 </div>
-                <select
-                  value={pickup}
-                  onChange={(e) => {
-                    setPickup(e.target.value);
-                    setPickupCoords(null);
-                    setEstimate(null);
-                  }}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                >
-                  {places.map((p) => (
-                    <option key={p.label} value={p.label}>{p.label}</option>
-                  ))}
-                </select>
-                {pickupCoords && (
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] bg-blue-50 border border-blue-200 text-blue-900 rounded-lg px-2.5 py-1.5">
-                    <span className="font-mono">
-                      GPS: {pickupCoords.lat.toFixed(5)}, {pickupCoords.lng.toFixed(5)}
-                    </span>
-                    <a
-                      href={`https://www.google.com/maps?q=${pickupCoords.lat},${pickupCoords.lng}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold underline"
-                    >
-                      <ExternalLink className="w-3 h-3" /> Map
-                    </a>
+
+                {!pickupCoords ? (
+                  <select
+                    value={pickup}
+                    onChange={(e) => {
+                      setPickup(e.target.value);
+                      setPickupCoords(null);
+                      setGpsInfo(null);
+                      setEstimate(null);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  >
+                    {places.map((p) => (
+                      <option key={p.label} value={p.label}>{p.label}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="rounded-xl border border-blue-300 bg-blue-50/70 p-3 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-blue-950">{pickupCoords.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => switchPickupToShivamogga('Shivamogga City Bus Stand')}
+                        className="text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 px-2 py-0.5 rounded-lg hover:bg-slate-100"
+                      >
+                        Switch to Landmark
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-blue-900">
+                      <span className="font-mono">
+                        {pickupCoords.lat.toFixed(5)}, {pickupCoords.lng.toFixed(5)}
+                        {gpsInfo?.accuracyMeters ? ` (±${gpsInfo.accuracyMeters} m)` : ''}
+                      </span>
+                      <a
+                        href={`https://www.google.com/maps?q=${pickupCoords.lat},${pickupCoords.lng}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold underline"
+                      >
+                        <ExternalLink className="w-3 h-3" /> Open GPS Pin
+                      </a>
+                    </div>
+                    {gpsInfo?.destinationDistance && (
+                      <div className="bg-white border border-blue-200 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-800">
+                        GPS Distance to <strong>{gpsInfo.destinationDistance.destinationLabel}</strong>:{' '}
+                        <strong>{gpsInfo.destinationDistance.straightLineKm} km</strong> straight-line (~
+                        <strong>{gpsInfo.destinationDistance.estimatedRoadKm} km</strong> by road)
+                      </div>
+                    )}
+                    {gpsInfo && !gpsInfo.insideShivamogga && (
+                      <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-lg p-2.5 space-y-1.5 text-[11px]">
+                        <div>
+                          <strong>Outside Shivamogga ({gpsInfo.distanceFromShivamoggaKm} km away):</strong>{' '}
+                          Desktop Wi-Fi/IP GPS often places you in another city, causing huge fares for Shivamogga destinations.
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => switchPickupToShivamogga(gpsInfo.nearestShivamoggaPlace?.label || 'Shivamogga City Bus Stand')}
+                          className="bg-amber-900 text-white font-semibold px-2.5 py-1 rounded-md text-[11px]"
+                        >
+                          Use Nearest Shivamogga Stand ({gpsInfo.nearestShivamoggaPlace?.label})
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -344,17 +473,77 @@ export default function PassengerDashboard() {
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Destination</label>
                 <select
-                  value={destination}
-                  onChange={(e) => {
-                    setDestination(e.target.value);
+                  value={destCoords ? '__CUSTOM__' : destination}
+                  onChange={async (e) => {
+                    if (e.target.value === '__CUSTOM__') return;
+                    const nextDest = e.target.value;
+                    setDestCoords(null);
+                    setDestQuery('');
+                    setDestResults([]);
+                    setDestination(nextDest);
                     setEstimate(null);
+                    if (pickupCoords) {
+                      await refreshGpsDistance(pickupCoords, nextDest);
+                    }
                   }}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                 >
+                  {destCoords && <option value="__CUSTOM__">{destCoords.label}</option>}
                   {places.map((p) => (
                     <option key={p.label} value={p.label}>{p.label}</option>
                   ))}
                 </select>
+
+                {/* Search any destination near GPS or Shivamogga */}
+                <div className="mt-2 space-y-1.5">
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={destQuery}
+                      onChange={(e) => setDestQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          searchDestination();
+                        }
+                      }}
+                      placeholder={
+                        pickupCoords
+                          ? 'Search nearby destination from your GPS...'
+                          : 'Or search any Shivamogga place...'
+                      }
+                      className="flex-1 rounded-xl border border-slate-300 px-3 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={searchingDest || destQuery.trim().length < 2}
+                      onClick={() => searchDestination()}
+                      className="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold px-3 py-1.5 rounded-xl disabled:opacity-50"
+                    >
+                      {searchingDest ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                      Find
+                    </button>
+                  </div>
+                  {destResults.length > 0 && (
+                    <div className="border border-slate-200 rounded-xl bg-slate-50 divide-y max-h-40 overflow-y-auto">
+                      {destResults.map((place, idx) => (
+                        <button
+                          key={`${place.label}-${idx}`}
+                          type="button"
+                          onClick={() => selectCustomDestination(place)}
+                          className="w-full text-left px-3 py-2 hover:bg-yellow-50 text-xs flex items-center justify-between gap-2"
+                        >
+                          <span className="truncate font-medium text-slate-800">{place.label}</span>
+                          {place.approxRoadKm != null && (
+                            <span className="text-[11px] font-mono text-emerald-700 shrink-0">
+                              ~{place.approxRoadKm} km
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div>
@@ -374,7 +563,7 @@ export default function PassengerDashboard() {
                 />
               </div>
 
-              {pickup === destination && (
+              {!pickupCoords && !destCoords && pickup === destination && (
                 <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2">
                   Pickup and destination must be different locations.
                 </p>
@@ -382,7 +571,7 @@ export default function PassengerDashboard() {
 
               <button
                 type="button"
-                disabled={loading || pickup === destination}
+                disabled={loading || (!pickupCoords && !destCoords && pickup === destination)}
                 onClick={() => handleEstimate()}
                 className="w-full bg-slate-950 hover:bg-slate-800 text-white font-semibold py-2.5 rounded-xl flex items-center justify-center gap-2 disabled:opacity-50"
               >

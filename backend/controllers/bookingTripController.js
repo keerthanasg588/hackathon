@@ -8,7 +8,17 @@ const QRVerification = require('../models/QRVerification');
 const Rating = require('../models/Rating');
 const Violation = require('../models/Violation');
 const CommissionRecord = require('../models/CommissionRecord');
-const { estimateRoute } = require('../utils/maps');
+const {
+  estimateRoute,
+  haversineKm,
+  findNearestShivamoggaPlace,
+  reverseGeocodeGps,
+  searchPlacesNear,
+  resolvePlace,
+  SHIVAMOGGA_CENTER,
+  SHIVAMOGGA_SERVICE_RADIUS_KM,
+  MAX_AUTO_TRIP_KM,
+} = require('../utils/maps');
 const { getActiveFareConfig, calculateFareBreakdown, isNightHour, roundMoney } = require('../utils/fare');
 const { generateCode, generateQRToken } = require('../utils/codes');
 const { isDocumentExpired } = require('../utils/permits');
@@ -45,6 +55,74 @@ async function findEligibleDriver(fareConfig, enforceNight = false) {
     return { driver, vehicle, permit };
   }
   return null;
+}
+
+async function getGpsInfo(req, res, next) {
+  try {
+    const lat = Number(req.body.lat);
+    const lng = Number(req.body.lng);
+    const accuracy = Number(req.body.accuracy || 0);
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+      return res.status(400).json({ ok: false, message: 'Valid GPS latitude and longitude are required.' });
+    }
+
+    const distanceFromShivamoggaKm = Number(
+      haversineKm(lat, lng, SHIVAMOGGA_CENTER.lat, SHIVAMOGGA_CENTER.lng).toFixed(1)
+    );
+    const insideShivamogga = distanceFromShivamoggaKm <= SHIVAMOGGA_SERVICE_RADIUS_KM;
+    const nearest = findNearestShivamoggaPlace(lat, lng);
+    const geo = await reverseGeocodeGps(lat, lng);
+
+    let destinationDistance = null;
+    if (req.body.destination) {
+      const dest = resolvePlace(req.body.destination);
+      const straightKm = Number(haversineKm(lat, lng, dest.lat, dest.lng).toFixed(1));
+      const estRoadKm = Math.max(0.5, Number((straightKm * 1.28).toFixed(1)));
+      destinationDistance = {
+        destinationLabel: dest.label,
+        straightLineKm: straightKm,
+        estimatedRoadKm: estRoadKm,
+        exceedsAutoLimit: estRoadKm > MAX_AUTO_TRIP_KM,
+      };
+    }
+
+    const detectedLabel = geo?.shortLabel
+      ? `GPS: ${geo.shortLabel}`
+      : insideShivamogga
+      ? `GPS near ${nearest.place.label}`
+      : `GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+
+    return res.json({
+      ok: true,
+      gps: {
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+        accuracyMeters: Math.round(accuracy),
+        detectedLabel,
+        address: geo?.displayName || null,
+        insideShivamogga,
+        distanceFromShivamoggaKm,
+        nearestShivamoggaPlace: nearest.place,
+        distanceToNearestPlaceKm: nearest.distanceKm,
+        maxAutoTripKm: MAX_AUTO_TRIP_KM,
+        destinationDistance,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function searchDestinationPlaces(req, res, next) {
+  try {
+    const q = req.query.q || '';
+    const lat = req.query.lat ? Number(req.query.lat) : null;
+    const lng = req.query.lng ? Number(req.query.lng) : null;
+    const places = await searchPlacesNear(q, lat, lng);
+    return res.json({ ok: true, places });
+  } catch (error) {
+    return next(error);
+  }
 }
 
 async function estimateBooking(req, res, next) {
@@ -611,6 +689,8 @@ async function getTripLocation(req, res, next) {
 
 module.exports = {
   createBookingForPassenger,
+  getGpsInfo,
+  searchDestinationPlaces,
   estimateBooking,
   createBooking,
   getMyBookings,

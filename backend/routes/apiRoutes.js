@@ -31,6 +31,8 @@ const {
 } = require('../controllers/driverVehicleController');
 
 const {
+  getGpsInfo,
+  searchDestinationPlaces,
   estimateBooking,
   createBooking,
   getMyBookings,
@@ -105,6 +107,8 @@ router.get('/permits', protect, authorize('POLICE', 'ADMIN'), listPermits);
 router.patch('/permits/:id', protect, authorize('POLICE', 'ADMIN'), updatePermit);
 
 // Booking & Trip routes
+router.post('/bookings/gps-info', protect, getGpsInfo);
+router.get('/places/search', protect, searchDestinationPlaces);
 router.post('/bookings/estimate', protect, estimateBooking);
 router.post('/bookings', protect, authorize('PASSENGER'), createBooking);
 router.get('/bookings/my', protect, authorize('PASSENGER'), getMyBookings);
