@@ -13,6 +13,7 @@ const { getActiveFareConfig, calculateFareBreakdown, isNightHour, roundMoney } =
 const { generateCode, generateQRToken } = require('../utils/codes');
 const { isDocumentExpired } = require('../utils/permits');
 const { logAudit } = require('../utils/audit');
+const { notifyTripStatusChange } = require('../utils/whatsappNotifier');
 
 const VALID_TRANSITIONS = {
   REQUESTED: ['ACCEPTED', 'CANCELLED'],
@@ -77,130 +78,163 @@ async function estimateBooking(req, res, next) {
   }
 }
 
+/**
+ * Shared booking creator reused by BOTH the Web REST API and the official
+ * WhatsApp Cloud API channel so fare, 3% commission, driver matching, and
+ * opaque-token QR generation are NEVER duplicated.
+ */
+async function createBookingForPassenger({
+  passengerId,
+  actorRole = 'PASSENGER',
+  pickup,
+  destination,
+  waitingMinutes = 0,
+  channel = 'WEB',
+  simulatedNightBooking = false,
+}) {
+  if (!pickup || !destination) {
+    const err = new Error('Pickup and destination are required.');
+    err.statusCode = 400;
+    throw err;
+  }
+  const safeWaiting = Math.max(0, Number(waitingMinutes || 0));
+
+  const fareConfig = await getActiveFareConfig();
+  const route = await estimateRoute(pickup, destination);
+  const fare = calculateFareBreakdown(route.distanceKm, fareConfig, { waitingMinutes: safeWaiting });
+
+  const match = await findEligibleDriver(fareConfig, Boolean(simulatedNightBooking));
+  if (!match) {
+    const err = new Error(
+      'No verified, available driver with valid licence/permit (and within night-duty limit) is online right now. Ask a Police-approved driver to go online.'
+    );
+    err.statusCode = 409;
+    throw err;
+  }
+
+  const { driver, vehicle, permit } = match;
+  const bookingCode = generateCode('BKG');
+  const tripCode = generateCode('TRP');
+  const paymentRef = generateCode('DEMO-PAY');
+  const qrToken = generateQRToken();
+
+  const safeChannel = ['WHATSAPP', 'WHATSAPP_DEMO'].includes(channel) ? channel : 'WEB';
+
+  const booking = await Booking.create({
+    bookingCode,
+    passenger: passengerId,
+    driver: driver._id,
+    vehicle: vehicle._id,
+    fareConfig: fareConfig._id,
+    channel: safeChannel,
+    pickup: route.pickup,
+    destination: route.destination,
+    distanceKm: fare.distanceKm,
+    etaMinutes: route.etaMinutes,
+    baseFare: fare.baseFare,
+    fareRatePerKm: fare.ratePerKm,
+    distanceCharge: fare.distanceCharge,
+    waitingMinutes: fare.waitingMinutes,
+    waitingRatePerMin: fare.waitingRatePerMin,
+    waitingCharges: fare.waitingCharges,
+    commissionPercent: fare.commissionPercent,
+    commissionPerKm: 0,
+    estimatedFare: fare.estimatedFare,
+    estimatedCommission: fare.estimatedCommission,
+    estimatedDriverNet: fare.estimatedDriverNet,
+    mapMode: route.mapMode,
+    paymentStatus: 'SIMULATED_PAID',
+    paymentRef,
+    status: 'ASSIGNED',
+  });
+
+  const trip = await Trip.create({
+    tripCode,
+    booking: booking._id,
+    passenger: passengerId,
+    driver: driver._id,
+    vehicle: vehicle._id,
+    fareConfig: fareConfig._id,
+    pickup: route.pickup,
+    destination: route.destination,
+    distanceKm: fare.distanceKm,
+    etaMinutes: route.etaMinutes,
+    baseFare: fare.baseFare,
+    fareRatePerKm: fare.ratePerKm,
+    distanceCharge: fare.distanceCharge,
+    waitingMinutes: fare.waitingMinutes,
+    waitingRatePerMin: fare.waitingRatePerMin,
+    waitingCharges: fare.waitingCharges,
+    commissionPercent: fare.commissionPercent,
+    commissionPerKm: 0,
+    estimatedFare: fare.estimatedFare,
+    commissionAmount: fare.estimatedCommission,
+    driverNetAmount: fare.estimatedDriverNet,
+    commissionRecorded: false,
+    mapMode: route.mapMode,
+    channel: safeChannel,
+    status: 'REQUESTED',
+    bookingTime: new Date(),
+  });
+
+  const qr = await QRVerification.create({
+    token: qrToken,
+    trip: trip._id,
+    driver: driver._id,
+    vehicle: vehicle._id,
+    permit: permit._id,
+    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    isActive: true,
+  });
+
+  await logAudit({
+    actor: passengerId,
+    actorRole,
+    action:
+      safeChannel === 'WHATSAPP'
+        ? 'WHATSAPP_BOOKING_CREATED'
+        : safeChannel === 'WHATSAPP_DEMO'
+        ? 'WHATSAPP_DEMO_BOOKING_CREATED'
+        : 'BOOKING_CREATED',
+    entityType: 'TRIP',
+    entityId: trip._id,
+    details: {
+      tripCode,
+      bookingCode,
+      estimatedFare: fare.estimatedFare,
+      commission: fare.estimatedCommission,
+      mapMode: route.mapMode,
+      channel: safeChannel,
+    },
+  });
+
+  const populatedTrip = await Trip.findById(trip._id)
+    .populate('passenger', 'name phone')
+    .populate({ path: 'driver', populate: { path: 'user', select: 'name phone' } })
+    .populate('vehicle')
+    .populate('booking');
+
+  return {
+    booking,
+    trip: populatedTrip,
+    qrToken: qr.token,
+    permitNumber: permit.permitNumber,
+  };
+}
+
 async function createBooking(req, res, next) {
   try {
     const { pickup, destination, waitingMinutes = 0, channel = 'WEB', simulatedNightBooking = false } = req.body;
-    if (!pickup || !destination) {
-      return res.status(400).json({ ok: false, message: 'Pickup and destination are required.' });
-    }
-    const safeWaiting = Math.max(0, Number(waitingMinutes || 0));
-
-    const fareConfig = await getActiveFareConfig();
-    const route = await estimateRoute(pickup, destination);
-    const fare = calculateFareBreakdown(route.distanceKm, fareConfig, { waitingMinutes: safeWaiting });
-
-    const match = await findEligibleDriver(fareConfig, Boolean(simulatedNightBooking));
-    if (!match) {
-      return res.status(409).json({
-        ok: false,
-        message:
-          'No verified, available driver with valid licence/permit (and within night-duty limit) is online right now. Ask a Police-approved driver to go online.',
-      });
-    }
-
-    const { driver, vehicle, permit } = match;
-    const bookingCode = generateCode('BKG');
-    const tripCode = generateCode('TRP');
-    const paymentRef = generateCode('DEMO-PAY');
-    const qrToken = generateQRToken();
-
-    const safeChannel = channel === 'WHATSAPP_DEMO' ? 'WHATSAPP_DEMO' : 'WEB';
-
-    const booking = await Booking.create({
-      bookingCode,
-      passenger: req.user._id,
-      driver: driver._id,
-      vehicle: vehicle._id,
-      fareConfig: fareConfig._id,
-      channel: safeChannel,
-      pickup: route.pickup,
-      destination: route.destination,
-      distanceKm: fare.distanceKm,
-      etaMinutes: route.etaMinutes,
-      baseFare: fare.baseFare,
-      fareRatePerKm: fare.ratePerKm,
-      distanceCharge: fare.distanceCharge,
-      waitingMinutes: fare.waitingMinutes,
-      waitingRatePerMin: fare.waitingRatePerMin,
-      waitingCharges: fare.waitingCharges,
-      commissionPercent: fare.commissionPercent,
-      commissionPerKm: 0,
-      estimatedFare: fare.estimatedFare,
-      estimatedCommission: fare.estimatedCommission,
-      estimatedDriverNet: fare.estimatedDriverNet,
-      mapMode: route.mapMode,
-      paymentStatus: 'SIMULATED_PAID',
-      paymentRef,
-      status: 'ASSIGNED',
-    });
-
-    const trip = await Trip.create({
-      tripCode,
-      booking: booking._id,
-      passenger: req.user._id,
-      driver: driver._id,
-      vehicle: vehicle._id,
-      fareConfig: fareConfig._id,
-      pickup: route.pickup,
-      destination: route.destination,
-      distanceKm: fare.distanceKm,
-      etaMinutes: route.etaMinutes,
-      baseFare: fare.baseFare,
-      fareRatePerKm: fare.ratePerKm,
-      distanceCharge: fare.distanceCharge,
-      waitingMinutes: fare.waitingMinutes,
-      waitingRatePerMin: fare.waitingRatePerMin,
-      waitingCharges: fare.waitingCharges,
-      commissionPercent: fare.commissionPercent,
-      commissionPerKm: 0,
-      estimatedFare: fare.estimatedFare,
-      commissionAmount: fare.estimatedCommission,
-      driverNetAmount: fare.estimatedDriverNet,
-      commissionRecorded: false,
-      mapMode: route.mapMode,
-      channel: safeChannel,
-      status: 'REQUESTED',
-      bookingTime: new Date(),
-    });
-
-    const qr = await QRVerification.create({
-      token: qrToken,
-      trip: trip._id,
-      driver: driver._id,
-      vehicle: vehicle._id,
-      permit: permit._id,
-      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-      isActive: true,
-    });
-
-    await logAudit({
-      actor: req.user._id,
+    const result = await createBookingForPassenger({
+      passengerId: req.user._id,
       actorRole: req.user.role,
-      action: safeChannel === 'WHATSAPP_DEMO' ? 'WHATSAPP_DEMO_BOOKING_CREATED' : 'BOOKING_CREATED',
-      entityType: 'TRIP',
-      entityId: trip._id,
-      details: {
-        tripCode,
-        bookingCode,
-        estimatedFare: fare.estimatedFare,
-        commission: fare.estimatedCommission,
-        mapMode: route.mapMode,
-      },
+      pickup,
+      destination,
+      waitingMinutes,
+      channel,
+      simulatedNightBooking,
     });
-
-    const populatedTrip = await Trip.findById(trip._id)
-      .populate('passenger', 'name phone')
-      .populate({ path: 'driver', populate: { path: 'user', select: 'name phone' } })
-      .populate('vehicle')
-      .populate('booking');
-
-    return res.status(201).json({
-      ok: true,
-      booking,
-      trip: populatedTrip,
-      qrToken: qr.token,
-      permitNumber: permit.permitNumber,
-    });
+    return res.status(201).json({ ok: true, ...result });
   } catch (error) {
     return next(error);
   }
@@ -410,6 +444,14 @@ async function handleTransition(req, res, next, targetStatus, actorMode) {
       details: { tripCode: trip.tripCode, finalFare: trip.finalFare, reason: trip.cancelReason },
     });
 
+    // Dispatch live WhatsApp notification (Cloud API + Local Chat Simulator transcript)
+    if (['ACCEPTED', 'STARTED', 'COMPLETED', 'CANCELLED'].includes(targetStatus)) {
+      await notifyTripStatusChange(trip._id, targetStatus, {
+        reason: trip.cancelReason,
+        byDriver: actorMode === 'DRIVER' && targetStatus === 'CANCELLED',
+      });
+    }
+
     return res.json({ ok: true, trip });
   } catch (error) {
     return next(error);
@@ -530,6 +572,7 @@ async function triggerGpsAlert(req, res, next) {
 }
 
 module.exports = {
+  createBookingForPassenger,
   estimateBooking,
   createBooking,
   getMyBookings,

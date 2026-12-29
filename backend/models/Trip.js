@@ -36,7 +36,7 @@ const tripSchema = new mongoose.Schema(
     driverNetAmount: { type: Number, required: true },
     commissionRecorded: { type: Boolean, default: false },
     mapMode: { type: String, enum: ['GOOGLE_MAPS', 'DEMO_MAP_MODE'], default: 'DEMO_MAP_MODE' },
-    channel: { type: String, enum: ['WEB', 'WHATSAPP_DEMO'], default: 'WEB' },
+    channel: { type: String, enum: ['WEB', 'WHATSAPP', 'WHATSAPP_DEMO'], default: 'WEB' },
     status: {
       type: String,
       enum: ['REQUESTED', 'ACCEPTED', 'STARTED', 'COMPLETED', 'CANCELLED'],

@@ -7,6 +7,7 @@ const path = require('path');
 const { connectDB, getDBStatus } = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
 const apiRoutes = require('./routes/apiRoutes');
+const whatsappRoutes = require('./routes/whatsappRoutes');
 
 const app = express();
 
@@ -27,7 +28,15 @@ app.use(
   })
 );
 
-app.use(express.json({ limit: '5mb' }));
+// Capture raw bytes so Meta WhatsApp Cloud API X-Hub-Signature-256 verification uses exact body bytes
+app.use(
+  express.json({
+    limit: '5mb',
+    verify: (req, res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true }));
 app.use(morgan('dev'));
 
@@ -53,6 +62,7 @@ app.get('/api/health', (req, res) => {
 
 // Mount REST routes
 app.use('/api/auth', authRoutes);
+app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api', apiRoutes);
 
 // Root route

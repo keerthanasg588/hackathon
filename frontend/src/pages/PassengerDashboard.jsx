@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api.js';
 import StatusBadge from '../components/StatusBadge.jsx';
+import WhatsAppSimulator from '../components/WhatsAppSimulator.jsx';
 
 export default function PassengerDashboard() {
   const [tab, setTab] = useState('book'); // book | calculator | whatsapp | trips | complaints
@@ -527,46 +528,15 @@ export default function PassengerDashboard() {
 
       {/* WHATSAPP DEMO BOT TAB */}
       {tab === 'whatsapp' && (
-        <div className="max-w-2xl bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-bold text-lg flex items-center gap-2">
-              <MessageCircle className="w-5 h-5 text-green-600" />
-              WhatsApp Booking Interface
-            </h2>
-            <span className="text-xs font-bold bg-green-100 text-green-800 px-2.5 py-0.5 rounded-full">
-              Demo WhatsApp Bot Simulation
-            </span>
+        <div className="space-y-3">
+          <div className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3">
+            <strong>Backup Local Demo Chat Simulator:</strong> Uses the exact same backend state
+            machine, MongoDB Atlas data, 3% commission fare engine, and QR verification as Meta&apos;s
+            official WhatsApp Cloud API webhook (`/api/whatsapp/webhook`). When you accept, start, or
+            complete the ride on the Driver dashboard, click <strong>Refresh Updates</strong> to see
+            outbound driver messages, location pins, and receipt!
           </div>
-          <p className="text-sm text-slate-600">
-            This clearly labelled simulation lets judges test conversational auto booking — it calls
-            our <strong>real Express REST booking API</strong> and assigns a verified driver in MongoDB Atlas.
-          </p>
-          <form onSubmit={handleWhatsAppParseAndBook} className="space-y-3">
-            <textarea
-              rows={3}
-              value={waMessage}
-              onChange={(e) => setWaMessage(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 p-3 text-sm font-mono"
-            />
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="submit"
-                disabled={loading}
-                className="bg-green-700 hover:bg-green-800 text-white font-semibold px-5 py-2.5 rounded-xl text-sm inline-flex items-center gap-2"
-              >
-                {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                Send to Simulated Bot & Book
-              </button>
-              <a
-                href={`https://wa.me/?text=${encodeURIComponent(waMessage)}`}
-                target="_blank"
-                rel="noreferrer"
-                className="border border-green-600 text-green-700 hover:bg-green-50 font-semibold px-4 py-2.5 rounded-xl text-sm"
-              >
-                Open Real wa.me Draft
-              </a>
-            </div>
-          </form>
+          <WhatsAppSimulator onTripChanged={loadBase} />
         </div>
       )}
 

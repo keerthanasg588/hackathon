@@ -16,7 +16,7 @@ const bookingSchema = new mongoose.Schema(
     driver: { type: mongoose.Schema.Types.ObjectId, ref: 'Driver', required: true, index: true },
     vehicle: { type: mongoose.Schema.Types.ObjectId, ref: 'Vehicle', required: true },
     fareConfig: { type: mongoose.Schema.Types.ObjectId, ref: 'FareConfiguration', required: true },
-    channel: { type: String, enum: ['WEB', 'WHATSAPP_DEMO'], default: 'WEB' },
+    channel: { type: String, enum: ['WEB', 'WHATSAPP', 'WHATSAPP_DEMO'], default: 'WEB' },
     pickup: { type: locationPointSchema, required: true },
     destination: { type: locationPointSchema, required: true },
     distanceKm: { type: Number, required: true, min: 0.1 },
