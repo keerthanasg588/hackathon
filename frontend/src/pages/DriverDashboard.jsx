@@ -145,9 +145,14 @@ export default function DriverDashboard() {
 
   async function tripAction(tripId, action) {
     try {
-      await api.patch(`/trips/${tripId}/${action}`);
+      const { data } = await api.patch(`/trips/${tripId}/${action}`);
+      if (data?.trip) {
+        setTrips((prev) =>
+          prev.map((t) => (t._id === tripId ? { ...t, ...data.trip, passenger: t.passenger, vehicle: t.vehicle } : t))
+        );
+      }
       setNotice({ type: 'ok', text: `Trip ${action} successful.` });
-      await loadAll();
+      loadAll();
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || `Action ${action} failed.` });
     }
