@@ -23,6 +23,7 @@ export default function PoliceDashboard() {
   const [inspections, setInspections] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [users, setUsers] = useState([]);
+  const [fareHistory, setFareHistory] = useState([]);
   const [commPeriod, setCommPeriod] = useState('daily');
   const [commReport, setCommReport] = useState(null);
   const [notice, setNotice] = useState({ type: '', text: '' });
@@ -43,7 +44,7 @@ export default function PoliceDashboard() {
   async function loadAll() {
     setRefreshing(true);
     try {
-      const [mRes, aRes, dRes, vRes, pRes, cRes, vioRes, iRes, lRes, uRes, rptRes] = await Promise.all([
+      const [mRes, aRes, dRes, vRes, pRes, cRes, vioRes, iRes, lRes, uRes, rptRes, fhRes] = await Promise.all([
         api.get('/police/dashboard'),
         api.get('/police/analytics'),
         api.get('/drivers'),
@@ -55,6 +56,7 @@ export default function PoliceDashboard() {
         api.get('/admin/audit-logs'),
         api.get('/admin/users'),
         api.get(`/commissions/reports?period=${commPeriod}`),
+        api.get('/fares/history').catch(() => ({ data: { history: [] } })),
       ]);
       setMetrics(mRes.data.metrics);
       if (mRes.data.fareConfig) {
@@ -77,6 +79,7 @@ export default function PoliceDashboard() {
       setInspections(iRes.data.inspections || []);
       setAuditLogs(lRes.data.logs || []);
       setUsers(uRes.data.users || []);
+      setFareHistory(fhRes.data.history || []);
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Failed to load Police dashboard.' });
     } finally {
@@ -312,7 +315,14 @@ export default function PoliceDashboard() {
           {drivers.map((d) => (
             <div key={d._id} className="bg-white border rounded-2xl p-4 flex flex-wrap justify-between items-center gap-3">
               <div className="space-y-0.5 text-sm">
-                <div className="font-bold">{d.user?.name} <span className="font-mono text-xs text-slate-500">({d.driverCode})</span></div>
+                <div className="font-bold flex flex-wrap items-center gap-2">
+                  <span>{d.user?.name} <span className="font-mono text-xs text-slate-500">({d.driverCode})</span></span>
+                  {d.repeatOffenderFlag && (
+                    <span className="text-[10px] font-bold bg-red-100 text-red-800 border border-red-300 px-2 py-0.5 rounded-full">
+                      ⚠ {d.complaintCount} Complaints ({d.overchargingCount} Fare)
+                    </span>
+                  )}
+                </div>
                 <div className="text-xs text-slate-600">
                   Licence: <span className="font-mono">{d.licenceNumber}</span> • Expires: {new Date(d.licenceExpiry).toLocaleDateString()}
                   {d.licenceExpired && <span className="text-red-700 font-bold ml-1">[EXPIRED]</span>}
@@ -440,6 +450,37 @@ export default function PoliceDashboard() {
           </button>
         </form>
       )}
+      {tab === 'fares' && fareHistory.length > 0 && (
+        <div className="bg-white border rounded-2xl overflow-x-auto">
+          <div className="px-4 py-3 border-b font-bold text-sm">Historical Fare Structures</div>
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-100 text-slate-600 uppercase">
+              <tr>
+                <th className="p-3">Effective From</th>
+                <th className="p-3">Base</th>
+                <th className="p-3">₹/km</th>
+                <th className="p-3">Waiting/min</th>
+                <th className="p-3">Comm. %</th>
+                <th className="p-3">Status</th>
+                <th className="p-3">Updated By</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {fareHistory.map((fh) => (
+                <tr key={fh._id}>
+                  <td className="p-3 font-mono">{new Date(fh.effectiveFrom || fh.createdAt).toLocaleString()}</td>
+                  <td className="p-3">₹{Number(fh.baseFare || 0).toFixed(2)}</td>
+                  <td className="p-3 font-semibold">₹{Number(fh.ratePerKm || 0).toFixed(2)}</td>
+                  <td className="p-3">₹{Number(fh.waitingRatePerMin || 0).toFixed(2)}</td>
+                  <td className="p-3">{fh.commissionPercent ?? 3}%</td>
+                  <td className="p-3"><StatusBadge status={fh.isActive ? 'ACTIVE' : 'CANCELLED'} /></td>
+                  <td className="p-3">{fh.updatedBy?.name || 'System Seed'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {/* 3% GOVERNMENT COMMISSION REPORTS */}
       {tab === 'commissions' && (
@@ -561,7 +602,19 @@ export default function PoliceDashboard() {
           {complaints.map((c) => (
             <div key={c._id} className="bg-white border rounded-2xl p-4 space-y-2 text-sm">
               <div className="flex flex-wrap justify-between items-center gap-2">
-                <div className="font-mono font-bold">{c.complaintCode} — {c.category.replaceAll('_', ' ')}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono font-bold">{c.complaintCode} — {c.category.replaceAll('_', ' ')}</span>
+                  {c.source && c.source !== 'PASSENGER_PORTAL' && (
+                    <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                      {c.source.replaceAll('_', ' ')}
+                    </span>
+                  )}
+                  {c.suggestedCategory && c.suggestedCategory !== c.category && (
+                    <span className="text-[10px] bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded-full">
+                      Auto-tag (review): {c.suggestedCategory.replaceAll('_', ' ')}
+                    </span>
+                  )}
+                </div>
                 <StatusBadge status={c.status} />
               </div>
               <p className="text-slate-700">{c.description}</p>

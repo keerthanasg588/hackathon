@@ -55,6 +55,8 @@ const {
   createRating,
   getTripRating,
   createComplaint,
+  reportQRMismatch,
+  reportDriverIssue,
   uploadComplaintEvidence,
   getMyComplaints,
   listComplaints,
@@ -94,6 +96,7 @@ router.get('/drivers/me', protect, authorize('DRIVER'), getMyDriver);
 router.put('/drivers/availability', protect, authorize('DRIVER'), toggleAvailability);
 router.put('/drivers/location', protect, authorize('DRIVER'), updateDriverLocation);
 router.post('/drivers/documents', protect, authorize('DRIVER'), upload.single('file'), uploadDriverDocument);
+router.post('/drivers/issues', protect, authorize('DRIVER'), reportDriverIssue);
 router.get('/drivers', protect, authorize('POLICE', 'ADMIN'), listDrivers);
 router.patch('/drivers/:id/status', protect, authorize('POLICE', 'ADMIN'), updateDriverStatus);
 
@@ -127,6 +130,7 @@ router.post('/trips/:id/gps-alert', protect, triggerGpsAlert);
 
 // QR Verification (SCAN → VERIFY → TRAVEL)
 router.get('/qr/config', getQRConfig);
+router.post('/qr/report-mismatch', reportQRMismatch);
 router.post('/qr/generate/:tripId', protect, generateTripQR);
 router.get('/qr/trip/:tripId', protect, getTripQR);
 router.get('/qr/verify/:token', verifyQRToken);

@@ -40,6 +40,7 @@ export default function DriverDashboard() {
   const [vehDocType, setVehDocType] = useState('RC');
   const [vehDocId, setVehDocId] = useState('');
   const [vehDocFile, setVehDocFile] = useState(null);
+  const [issueText, setIssueText] = useState('');
   const [gpsTracking, setGpsTracking] = useState(false);
   const watchIdRef = useRef(null);
   const lastSentRef = useRef(0);
@@ -225,6 +226,18 @@ export default function DriverDashboard() {
       await loadAll();
     } catch (err) {
       setNotice({ type: 'error', text: err.response?.data?.message || 'Cannot change availability.' });
+    }
+  }
+
+  async function submitOperationalIssue(e) {
+    e.preventDefault();
+    if (issueText.trim().length < 5) return;
+    try {
+      const { data } = await api.post('/drivers/issues', { description: issueText.trim() });
+      setNotice({ type: 'ok', text: `Operational issue ${data.issue.complaintCode} reported to Traffic Police.` });
+      setIssueText('');
+    } catch (err) {
+      setNotice({ type: 'error', text: err.response?.data?.message || 'Could not report operational issue.' });
     }
   }
 
@@ -501,6 +514,24 @@ export default function DriverDashboard() {
               Save Driver Profile
             </button>
           </form>
+
+          {driver && (
+            <form onSubmit={submitOperationalIssue} className="space-y-3 border-t pt-4">
+              <h3 className="font-bold text-sm">Report Operational Issue to Traffic Police</h3>
+              <textarea
+                rows={2}
+                required
+                minLength={5}
+                value={issueText}
+                onChange={(e) => setIssueText(e.target.value)}
+                placeholder="Report traffic block, stand issue, breakdown, or passenger dispute..."
+                className="w-full rounded-xl border px-3 py-2 text-xs"
+              />
+              <button type="submit" className="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-4 py-2 rounded-xl text-xs">
+                Submit Issue
+              </button>
+            </form>
+          )}
 
           {driver && (
             <form onSubmit={uploadDoc} className="space-y-3 border-t pt-4">

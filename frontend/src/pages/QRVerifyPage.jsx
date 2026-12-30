@@ -41,6 +41,9 @@ export default function QRVerifyPage() {
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [cameraError, setCameraError] = useState('');
+  const [mismatchText, setMismatchText] = useState('');
+  const [mismatchSent, setMismatchSent] = useState('');
+  const [mismatchErr, setMismatchErr] = useState('');
   const scannerRef = useRef(null);
 
   async function verifyToken(rawInput) {
@@ -49,6 +52,8 @@ export default function QRVerifyPage() {
     setTokenInput(clean);
     setLoading(true);
     setResult(null);
+    setMismatchSent('');
+    setMismatchErr('');
     try {
       const { data } = await api.get(`/qr/verify/${encodeURIComponent(clean)}`);
       setResult(data);
@@ -112,6 +117,22 @@ export default function QRVerifyPage() {
       scannerRef.current = null;
     }
     setScanning(false);
+  }
+
+  async function submitMismatch(e) {
+    e.preventDefault();
+    if (!result?.token || mismatchText.trim().length < 5) return;
+    setMismatchErr('');
+    try {
+      const { data } = await api.post('/qr/report-mismatch', {
+        token: result.token,
+        description: mismatchText.trim(),
+      });
+      setMismatchSent(`Mismatch report ${data.complaint.complaintCode} forwarded to Traffic Police.`);
+      setMismatchText('');
+    } catch (err) {
+      setMismatchErr(err.response?.data?.message || 'Could not submit mismatch report.');
+    }
   }
 
   const baseApi = getBackendOrigin();
@@ -407,21 +428,53 @@ export default function QRVerifyPage() {
                 </div>
               )}
 
-              {/* Show scannable QR ONLY when a real trip verification result is active */}
+              {/* Show scannable QR + Print Sticker + Report Mismatch ONLY when a real trip verification result is active */}
               {result.token && (
-                <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col sm:flex-row items-center gap-4">
-                  <div className="p-2 bg-slate-50 rounded-xl border shrink-0">
-                    <QRCodeCanvas value={`${qrConfig.publicBaseUrl}/verify/${result.token}`} size={108} />
-                  </div>
-                  <div className="text-xs space-y-1 text-center sm:text-left">
-                    <div className="font-bold text-slate-900">Shareable Trip Verification QR</div>
-                    <div className="font-mono text-emerald-700 break-all">
-                      {`${qrConfig.publicBaseUrl}/verify/${result.token}`}
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col sm:flex-row items-center gap-4">
+                    <div className="p-2 bg-slate-50 rounded-xl border shrink-0">
+                      <QRCodeCanvas value={`${qrConfig.publicBaseUrl}/verify/${result.token}`} size={108} />
                     </div>
-                    <div className="text-slate-500">
-                      {qrConfig.hint || 'Scan with any phone camera to open these ride details.'}
+                    <div className="text-xs space-y-1.5 text-center sm:text-left">
+                      <div className="font-bold text-slate-900">Shareable Trip Verification QR</div>
+                      <div className="font-mono text-emerald-700 break-all">
+                        {`${qrConfig.publicBaseUrl}/verify/${result.token}`}
+                      </div>
+                      <div className="flex flex-wrap justify-center sm:justify-start gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => window.print()}
+                          className="bg-slate-950 text-white font-semibold px-3 py-1 rounded-lg text-[11px]"
+                        >
+                          Print QR Sticker
+                        </button>
+                      </div>
                     </div>
                   </div>
+
+                  <form onSubmit={submitMismatch} className="bg-white rounded-2xl p-4 border border-amber-200 space-y-2 text-xs">
+                    <div className="font-bold text-amber-900">Report Credential Mismatch</div>
+                    <p className="text-slate-600">
+                      Does the driver photo or auto number look different from this verified record?
+                    </p>
+                    <input
+                      type="text"
+                      required
+                      minLength={5}
+                      value={mismatchText}
+                      onChange={(e) => setMismatchText(e.target.value)}
+                      placeholder="Describe the mismatch (e.g. different driver/auto number)..."
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="bg-red-700 hover:bg-red-800 text-white font-semibold px-3.5 py-1.5 rounded-lg"
+                    >
+                      Report to Traffic Police
+                    </button>
+                    {mismatchSent && <div className="text-emerald-700 font-semibold">{mismatchSent}</div>}
+                    {mismatchErr && <div className="text-red-700 font-semibold">{mismatchErr}</div>}
+                  </form>
                 </div>
               )}
             </>

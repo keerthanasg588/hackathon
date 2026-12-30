@@ -4,6 +4,7 @@ const DriverDocument = require('../models/DriverDocument');
 const VehicleDocument = require('../models/VehicleDocument');
 const Permit = require('../models/Permit');
 const OfficerRemark = require('../models/OfficerRemark');
+const Complaint = require('../models/Complaint');
 const { generateCode } = require('../utils/codes');
 const { computePermitStatus, isDocumentExpired } = require('../utils/permits');
 const { getActiveFareConfig, isNightHour } = require('../utils/fare');
@@ -290,14 +291,19 @@ async function listDrivers(req, res, next) {
 
     const enriched = await Promise.all(
       drivers.map(async (d) => {
-        const [vehicles, documents, permits] = await Promise.all([
+        const [vehicles, documents, permits, complaintCount, overchargingCount] = await Promise.all([
           Vehicle.find({ driver: d._id }),
           DriverDocument.find({ driver: d._id }),
           Permit.find({ driver: d._id }),
+          Complaint.countDocuments({ driver: d._id, source: { $ne: 'DRIVER_ISSUE' } }),
+          Complaint.countDocuments({ driver: d._id, category: { $in: ['OVERCHARGING', 'FARE_DISPUTE'] } }),
         ]);
         return {
           ...d.toObject(),
           licenceExpired: isDocumentExpired(d.licenceExpiry),
+          complaintCount,
+          overchargingCount,
+          repeatOffenderFlag: complaintCount >= 2 || overchargingCount >= 2,
           vehicles,
           documents,
           permits,

@@ -4,8 +4,21 @@ const Driver = require('../models/Driver');
 const Complaint = require('../models/Complaint');
 const ComplaintEvidence = require('../models/ComplaintEvidence');
 const OfficerRemark = require('../models/OfficerRemark');
+const QRVerification = require('../models/QRVerification');
 const { generateCode } = require('../utils/codes');
 const { logAudit } = require('../utils/audit');
+
+function autoCategorizeComplaint(text) {
+  const s = String(text || '').toLowerCase();
+  if (/mismatch|different driver|wrong photo|fake qr|sticker/.test(s)) return 'QR_MISMATCH';
+  if (/overcharg|extra|too much|double|inflated/.test(s)) return 'OVERCHARGING';
+  if (/fare|receipt|price|meter|commission|dispute/.test(s)) return 'FARE_DISPUTE';
+  if (/refus|denied|won't go|rejected ride|service refusal/.test(s)) return 'SERVICE_REFUSAL';
+  if (/rash|speed|unsafe|accident|drunk|signal|brake/.test(s)) return 'UNSAFE_DRIVING';
+  if (/rude|shout|abuse|misconduct|harass|behaviour|behavior/.test(s)) return 'MISCONDUCT';
+  if (/suspicious|threat|scary|harass|danger|follow/.test(s)) return 'SUSPICIOUS_ACTIVITY';
+  return 'OTHER';
+}
 
 async function createRating(req, res, next) {
   try {
@@ -75,14 +88,21 @@ async function createComplaint(req, res, next) {
       if (!trip) return res.status(404).json({ ok: false, message: 'Referenced trip not found.' });
     }
 
+    const cleanDesc = String(description).trim();
+    const suggestedCategory = autoCategorizeComplaint(cleanDesc);
+    const chosenCategory = String(category).toUpperCase();
+
     const complaint = await Complaint.create({
       complaintCode: generateCode('CMP'),
       passenger: req.user._id,
       trip: trip?._id,
       driver: trip?.driver,
       vehicle: trip?.vehicle,
-      category: String(category).toUpperCase(),
-      description: String(description).trim(),
+      source: 'PASSENGER_PORTAL',
+      reporterRole: req.user.role || 'PASSENGER',
+      category: chosenCategory,
+      suggestedCategory,
+      description: cleanDesc,
       status: 'OPEN',
     });
 
@@ -92,10 +112,91 @@ async function createComplaint(req, res, next) {
       action: 'COMPLAINT_CREATED',
       entityType: 'COMPLAINT',
       entityId: complaint._id,
-      details: { complaintCode: complaint.complaintCode, category: complaint.category },
+      details: { complaintCode: complaint.complaintCode, category: complaint.category, suggestedCategory },
+    });
+
+    return res.status(201).json({ ok: true, complaint, suggestedCategory });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function reportQRMismatch(req, res, next) {
+  try {
+    const { token, description } = req.body;
+    if (!token || !description || String(description).trim().length < 5) {
+      return res.status(400).json({ ok: false, message: 'QR token and a short description of the mismatch (min 5 chars) are required.' });
+    }
+    const cleanToken = String(token).trim().toUpperCase();
+    const qr = await QRVerification.findOne({ token: cleanToken });
+    if (!qr) {
+      return res.status(404).json({ ok: false, message: 'QR token not found.' });
+    }
+    const complaint = await Complaint.create({
+      complaintCode: generateCode('CMP'),
+      passenger: req.user?._id || undefined,
+      trip: qr.trip,
+      driver: qr.driver,
+      vehicle: qr.vehicle,
+      source: 'QR_MISMATCH',
+      reporterRole: req.user?.role || 'PUBLIC_SCAN',
+      category: 'QR_MISMATCH',
+      suggestedCategory: 'QR_MISMATCH',
+      description: `[QR Mismatch on ${cleanToken}] ${String(description).trim()}`,
+      status: 'OPEN',
+    });
+
+    await logAudit({
+      actor: req.user?._id || null,
+      actorRole: req.user?.role || 'PUBLIC_SCAN',
+      action: 'QR_MISMATCH_REPORTED',
+      entityType: 'COMPLAINT',
+      entityId: complaint._id,
+      details: { complaintCode: complaint.complaintCode, token: cleanToken },
     });
 
     return res.status(201).json({ ok: true, complaint });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function reportDriverIssue(req, res, next) {
+  try {
+    const { description, tripId } = req.body;
+    if (!description || String(description).trim().length < 5) {
+      return res.status(400).json({ ok: false, message: 'Please describe the operational issue (min 5 chars).' });
+    }
+    const Driver = require('../models/Driver');
+    const driver = await Driver.findOne({ user: req.user._id });
+    let trip = null;
+    if (tripId) {
+      trip = await Trip.findById(tripId);
+    }
+    const complaint = await Complaint.create({
+      complaintCode: generateCode('ISS'),
+      passenger: req.user._id,
+      trip: trip?._id,
+      driver: driver?._id,
+      vehicle: trip?.vehicle,
+      source: 'DRIVER_ISSUE',
+      reporterRole: 'DRIVER',
+      category: 'OPERATIONAL_ISSUE',
+      suggestedCategory: autoCategorizeComplaint(description),
+      description: `[Driver Issue] ${String(description).trim()}`,
+      status: 'OPEN',
+    });
+
+    await logAudit({
+      actor: req.user._id,
+      actorRole: 'DRIVER',
+      action: 'DRIVER_ISSUE_REPORTED',
+      entityType: 'COMPLAINT',
+      entityId: complaint._id,
+      details: { complaintCode: complaint.complaintCode },
+    });
+
+    return res.status(201).json({ ok: true, issue: complaint });
   } catch (error) {
     return next(error);
   }
@@ -231,6 +332,8 @@ module.exports = {
   createRating,
   getTripRating,
   createComplaint,
+  reportQRMismatch,
+  reportDriverIssue,
   uploadComplaintEvidence,
   getMyComplaints,
   listComplaints,

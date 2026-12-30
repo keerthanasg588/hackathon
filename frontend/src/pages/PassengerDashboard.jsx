@@ -21,10 +21,12 @@ import {
 import api from '../services/api.js';
 import StatusBadge from '../components/StatusBadge.jsx';
 import RouteMap from '../components/RouteMap.jsx';
+import AutoStandMap from '../components/AutoStandMap.jsx';
 
 export default function PassengerDashboard() {
-  const [tab, setTab] = useState('book'); // book | calculator | trips | complaints
+  const [tab, setTab] = useState('book'); // book | stands | calculator | trips | complaints
   const [places, setPlaces] = useState([]);
+  const [stands, setStands] = useState([]);
   const [fareConfig, setFareConfig] = useState(null);
   const [pickup, setPickup] = useState('Shivamogga City Bus Stand');
   const [destination, setDestination] = useState('Kuvempu University');
@@ -66,14 +68,16 @@ export default function PassengerDashboard() {
 
   async function loadBase() {
     try {
-      const [pRes, fRes, tRes, cRes, qRes] = await Promise.all([
+      const [pRes, sRes, fRes, tRes, cRes, qRes] = await Promise.all([
         api.get('/places'),
+        api.get('/stands').catch(() => ({ data: { stands: [] } })),
         api.get('/fares/active'),
         api.get('/trips/my'),
         api.get('/complaints/my'),
         api.get('/qr/config').catch(() => ({ data: {} })),
       ]);
       setPlaces(pRes.data.places || []);
+      setStands(sRes.data.stands || []);
       setFareConfig(fRes.data.fareConfig);
       setTrips(tRes.data.trips || []);
       setComplaints(cRes.data.complaints || []);
@@ -397,6 +401,7 @@ export default function PassengerDashboard() {
         </div>
         <div className="flex flex-wrap gap-2">
           {tabBtn('book', 'Book Ride')}
+          {tabBtn('stands', `Auto Stands (${stands.length})`)}
           {tabBtn('calculator', 'Fare Calculator')}
           {tabBtn('trips', `My Trips (${trips.length})`)}
           {tabBtn('complaints', `Complaints (${complaints.length})`)}
@@ -723,6 +728,29 @@ export default function PassengerDashboard() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* AUTO STAND LOCATOR TAB */}
+      {tab === 'stands' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-bold text-lg text-slate-900">Registered Shivamogga Auto Stands</h2>
+              <p className="text-xs text-slate-600">Select any authorised prepaid auto stand to book directly.</p>
+            </div>
+          </div>
+          <AutoStandMap
+            stands={stands}
+            onSelectStand={(stand) => {
+              setPickupCoords(null);
+              setGpsInfo(null);
+              setPickup(stand.name);
+              setEstimate(null);
+              setTab('book');
+              setNotice({ type: 'ok', text: `Selected pickup stand: ${stand.name}. Choose your destination to calculate fare.` });
+            }}
+          />
         </div>
       )}
 
