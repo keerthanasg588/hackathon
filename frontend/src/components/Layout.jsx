@@ -1,12 +1,63 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { PhoneCall, QrCode, LogOut, LayoutDashboard, Home } from 'lucide-react';
+import { QRCodeCanvas } from 'qrcode.react';
+import { PhoneCall, QrCode, LogOut, LayoutDashboard, Home, Share2, Copy, Check, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import api from '../services/api.js';
 
 export default function Layout({ children }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareUrl, setShareUrl] = useState(
+    typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173'
+  );
+  const [shareHint, setShareHint] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    api
+      .get('/qr/config')
+      .then(({ data }) => {
+        if (data?.publicBaseUrl) {
+          setShareUrl(data.publicBaseUrl);
+          setShareHint(data.hint || '');
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  async function handleCopyLink() {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      const inp = document.createElement('input');
+      inp.value = shareUrl;
+      document.body.appendChild(inp);
+      inp.select();
+      document.execCommand('copy');
+      document.body.removeChild(inp);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  }
+
+  async function handleNativeShare() {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Auto_Booking — Scan • Verify • Travel',
+          text: 'Book verified auto-rickshaws with transparent fares and instant QR verification.',
+          url: shareUrl,
+        });
+      } catch {}
+    } else {
+      handleCopyLink();
+    }
+  }
 
   function dashboardPath() {
     if (!user) return '/login';
@@ -61,6 +112,14 @@ export default function Layout({ children }) {
             <Link to="/verify" className={navClass('/verify')}>
               <span className="inline-flex items-center gap-1"><QrCode className="w-3.5 h-3.5" />Scan QR</span>
             </Link>
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm font-semibold bg-emerald-700 hover:bg-emerald-600 text-white transition"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              Share App
+            </button>
             {user ? (
               <>
                 <Link to={dashboardPath()} className={navClass(dashboardPath())}>
@@ -101,6 +160,63 @@ export default function Layout({ children }) {
       <footer className="border-t border-slate-200 bg-white py-4 px-4 text-center text-xs text-slate-500">
         Auto_Booking • Demo Map Mode • Demo / Simulated Payment • Prototype for Hackathon Demo
       </footer>
+
+      {/* Share App Link Modal */}
+      {shareOpen && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
+                <Share2 className="w-5 h-5 text-emerald-700" />
+                Share Auto_Booking
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShareOpen(false)}
+                className="text-slate-500 hover:text-slate-900"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex justify-center p-4 bg-slate-50 rounded-2xl border border-slate-200">
+              <QRCodeCanvas value={shareUrl} size={180} />
+            </div>
+
+            <div className="flex items-center gap-2 bg-slate-100 border border-slate-200 rounded-xl px-3 py-2">
+              <input
+                type="text"
+                readOnly
+                value={shareUrl}
+                className="flex-1 bg-transparent font-mono text-xs text-slate-800 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className="inline-flex items-center gap-1 bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg shrink-0"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? 'Copied!' : 'Copy'}
+              </button>
+            </div>
+
+            {shareHint && (
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                {shareHint}
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={handleNativeShare}
+              className="w-full inline-flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold py-2.5 rounded-xl text-sm"
+            >
+              <Share2 className="w-4 h-4" />
+              {copied ? 'Link Copied to Clipboard!' : 'Share App Link'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
